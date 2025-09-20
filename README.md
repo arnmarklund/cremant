@@ -1,4 +1,4 @@
-# Creating Realistic and Exact Mock imAges for Numerical simulaTions
+# Creating REalistic Mock imAges for Numerical simulaTions
 
 
 # TODO:
