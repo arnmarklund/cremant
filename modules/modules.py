@@ -2,7 +2,9 @@ import os
 
 import numpy as np
 import astropy.units as u
-from astropy.convolution import convolve_fft
+
+from astropy.convolution import convolve_fft #change to scipy?
+from scipy.ndimage import gaussian_filter
 
 from .constants import *
 from .functions import get_ellipticity
@@ -28,7 +30,16 @@ class Mock:
             photometric_filter  = ('F336W', 'F475W', 'F814W'),
             **kwargs
             ):
-
+        """
+        
+        
+        kwargs:
+        stellar_index   :   column index of stellar id in data
+        mass_index      :   column index of stellar mass in data
+        pos_index       :   column index of x,y,z in data
+        vel_index       :   column index of vx,vy,vz in data
+        type_index      :   column index of stellar type in data
+        """
         #TODO: take as input only the paths to data and mags? Need to work out how to specify the indices?
         # accept as kwargs the mass_index etc. and if not present then default to Paolo's nbody6++gpu?
 
@@ -135,12 +146,11 @@ class Mock:
         # Scale by distance (small angle approximation)
         positions_proj = positions[:, :2] / self.distance * self.rad_2_arcsec
 
-        positions_proj[:, 0] += self.X_C
-        positions_proj[:, 1] += self.Y_C
-
         # 2D rotation
         x_rot, y_rot = self.rotate_2d(positions_proj[:, 0], positions_proj[:, 1])
 
+        x_rot += self.X_C
+        y_rot += self.Y_C
 
         #Compute ellipticity within a radius set by the closest edge
 
@@ -217,14 +227,21 @@ class Mock:
         
         return np.array(images)
 
-    def convolve(self, images, psfs):
+    def convolve(self, images, psfs, sigma = None):
         
         mock_images = {}
         for i,f in enumerate(self.filters):
             mock_images[f] = convolve_fft(images[f], psfs[f])
         
         #mock_images['mass'] = convolve_fft(images['mass'], psfs['F475W'])
-        mock_images['mass'] = images['mass']
+        if sigma is None:
+            mock_images['mass'] = images['mass']
+        else:
+            if images['mass'].ndim > 2:
+                kernel = (0, sigma, sigma)
+            else:
+                kernel = (sigma, sigma)
+            mock_images['mass'] = gaussian_filter(images['mass'], kernel)
         return mock_images
 
 

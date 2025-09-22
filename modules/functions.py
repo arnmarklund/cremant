@@ -64,3 +64,30 @@ def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_max = np.inf):
     #semi_major = np.sqrt(lambda1)
     #semi_minor = np.sqrt(lambda2)
     return ellip, position_angle #semi_major, semi_minor
+
+def get_radial_profile(img, x_c : int = 0, y_c : int = 0, axis = (0,1)):
+
+    H = img.shape[1] 
+    W = img.shape[0] 
+
+    Y, X = np.meshgrid(range(H), range(W), indexing="ij")   # [H,W]
+    X_C, Y_C = H // 2 + x_c, W // 2 + y_c
+
+    R = np.sqrt((X - X_C)**2 + (Y - Y_C)**2)
+
+    R_flat  = np.ravel(R)
+    M_flat  = np.ravel(img)
+    R_close = np.argsort(R_flat)
+    
+    R_ = R_flat[R_close]
+    M_ = M_flat[R_close]
+    return R_, M_
+
+
+
+
+
+
+
+
+
