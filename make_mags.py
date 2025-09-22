@@ -4,7 +4,7 @@ import glob
 import re
 import subprocess           #to run fortran program
 
-from fspf.input_fspf import *
+from modules.input_fspf import *
 
 
 def run_fortran(exe_path, inputs):
@@ -20,7 +20,10 @@ def run_fortran(exe_path, inputs):
         with open('output.txt', 'w') as f:
             f.write(process.stdout)
     except subprocess.CalledProcessError as e:
-        print(f"Error running Fortran code: {e}")
+        print("Captured stdout:")
+        print(e.stdout)
+        print("Captured stderr:")
+        print(e.stderr)
 
 def compute_mags(i, files):
 
@@ -28,17 +31,17 @@ def compute_mags(i, files):
     print(f"Processing index {i} on process ID {os.getpid()}")
     
     num_snap = sim.split(SYMBOL,1)[-1]  #take the number after the stirng "single.40_"
-    num_snap = num_snap.replace(num_snap, SYMBOL2)
+    num_snap = num_snap.replace(SYMBOL2, "")
 
     with open(sim, 'r') as f:
         for _ in range(SKIPROW):  # skip header lines
             next(f)
         first_data_line = next(f)  # this is the first actual data line
     Ncols = len(first_data_line.split())
-
+    print('here:', first_data_line)
     input_1=sim                                                         #simualtion snapshot
-    input_2=f"output_{SIMULATION}/mags_"+num_snap                       #name of output file 1
-    input_3=f"output_{SIMULATION}/integrated_mag_"+num_snap             #name of output file 2
+    input_2=f"{OUTP}/mags_"+num_snap                       #name of output file 1
+    input_3=f"{OUTP}/integrated_mag_"+num_snap             #name of output file 2
     input_4=METALLICITY                                                 #metallicyt of the simaultion
     input_5=LOS_VELOCITY                                                #velcoity of the cluster along the line-of-sight (only needed to redshift/blueshit the spectra)
     input_6=",".join(str(c) for c in COLUMNS)
@@ -62,16 +65,16 @@ def compute_mags(i, files):
 
     if __name__ == "__main__":
         # Get input from the user or provide a specific input value
-        run_fortran(input_values)
+        run_fortran(EXECUTABLE, input_values)
 
 
-files = glob.glob(os.path.join(PATH,SYMBOL+'*'))   #take all the files 
+files = glob.glob(os.path.join(PATH,SYMBOL+'*'))[:MAX_FILES]   #take all the files 
 files = [f for f in files if all(pat not in f for pat in EXCLUDE)]
 files.sort(key=lambda f: int(re.sub('\D', '', f))) #sort all the file single by increasing snapshot number
 os.makedirs(OUTP, exist_ok=True)
 
 #Number of snapshots to read
-number_snapshots=len(files)+1
+number_snapshots=len(files)
 loop_range = range(number_snapshots)
 
 if RUN_PARALLEL:

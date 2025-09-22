@@ -1,0 +1,3 @@
+38  WFC3_UVIS_F336W	HST WFC3 UVIS F336W (http://www.stsci.edu/~WFC3/UVIS/SystemThroughput/) Chip #1
+41  WFC3_UVIS_F475W	HST WFC3 UVIS F475W (http://www.stsci.edu/~WFC3/UVIS/SystemThroughput/) Chip #1
+45  WFC3_UVIS_F814W	HST WFC3 UVIS F814W (http://www.stsci.edu/~WFC3/UVIS/SystemThroughput/) Chip #1

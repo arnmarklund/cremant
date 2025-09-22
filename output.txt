@@ -1,0 +1,25 @@
+ 56
+ Setup the spectra libraries, please wait, it will take a while..
+
+ Calculating magnitudes..
+ Calculating for star number       100000
+ Calculating for star number       200000
+ Calculating for star number       300000
+ Calculating for star number       400000
+ Calculating for star number       500000
+ Calculating for star number       600000
+ Calculating for star number       700000
+ Calculating for star number       800000
+ Calculating for star number       900000
+ Calculating for star number      1000000
+ Calculating for star number      1100000
+ Calculating for star number      1200000
+ Calculating for star number      1300000
+ Calculating for star number      1400000
+ Calculating for star number      1500000
+ Calculating for star number      1600000
+ Calculating for star number      1700000
+ Calculating for star number      1800000
+ Magnitude calculation ended
+ Total number of star input:      1843144
+ Total number of star calculated:      1840102

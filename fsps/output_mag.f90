@@ -25,7 +25,7 @@ PROGRAM OUTPUTMAG
 
   CHARACTER(200)  :: col_string
   CHARACTER(100)  :: filter_name
-  CHARACTER(100)  :: FMT
+  CHARACTER(100)  :: FMT 
   CHARACTER(1500) :: proj
   CHARACTER(1500) :: abs_mags
   CHARACTER(1500) :: comp_abs_mags
@@ -35,17 +35,16 @@ PROGRAM OUTPUTMAG
   CHARACTER(10)   :: ncols_s
 
   REAL(SP)  :: distance,redenning,modulus
-
   REAL(SP)  :: sigma_SB = 5.67040E-5
   REAL(SP)  :: speedlight = 2.99792458E5 !km s-1
   integer   :: io=0
-
+  integer   :: Ncols
 
   INTEGER, DIMENSION(5)   :: col_idx  ! assuming 5 columns you care about
   INTEGER                 :: z
   INTEGER                 :: filter_n
   REAL(SP), DIMENSION(nz) :: testz=-99.
-
+  REAL(SP), allocatable   :: star_info(:)
 
   ! Read inputs from the python wrapper
   CALL GETARG(1,proj)                   !
@@ -63,14 +62,16 @@ PROGRAM OUTPUTMAG
   read (ncols_s,*) Ncols
   read (metallicity_s,*) metallicity
   read (velocity_s,*) velocity
+  read (ncols_s,*) Ncols
+  
+  ! real(SP), dimension(Ncols)  :: star_info 
+  allocate(star_info(Ncols))
 
-  real(SP), dimension(Ncols)  :: star_info 
-
-  phase = 0
-  ffco = 0.0
-  lmdot = 0.0
-  wght = 1.0
-  spec = 0.0
+  phase     = 0
+  ffco      = 0.0
+  lmdot     = 0.0
+  wght      = 1.0
+  spec      = 0.0
   comp_spec = 0.0
 
 
