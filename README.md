@@ -1,27 +1,15 @@
 # Creating REalistic Mock imAges for Numerical simulaTions
 
-
-# TODO:
-
-- Make a python wrapper that calls fspf
-- Make a python wrapper that provides fspf with the data/simulation file, but where you simply have to specify what columns to use?
-
-
-
-
-
-
-
-
 # Installation
 
 python -m venv path/to/your/venv
 source path/to/your/venv/bin/activate
 
-git install git@github.com:arnmarklund/Cremant.git
+git clone git@github.com:arnmarklund/Cremant.git
 
 cd Cremant
 
+pip install requirements.txt
 
 
 

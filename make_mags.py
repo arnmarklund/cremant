@@ -33,20 +33,62 @@ def compute_mags(i, files):
     num_snap = sim.split(SYMBOL,1)[-1]  #take the number after the stirng "single.40_"
     num_snap = num_snap.replace(SYMBOL2, "")
 
+    #NBODY binaries
+    if binaries is not None:
+        if sim.replace(SYMBOL, SYMBOL3) in binaries:
+            simbinary = sim.replace(SYMBOL, SYMBOL3)
+            with open(simbinary, 'r') as f:
+                for _ in range(SKIPROW):  # skip header lines
+                    next(f)
+                first_data_line = next(f)  # this is the first actual data line
+            Ncols_binary        = len(first_data_line.split())        
+        else:
+            simbinary       = ''
+            Ncols_binary    = 0
+    else:
+        simbinary       = ''
+        Ncols_binary    = 0
+    
+    #NBODY triples
+    if mergers is not None:
+        if sim.replace(SYMBOL, SYMBOL4) in mergers:
+            simmerger = sim.replace(SYMBOL, SYMBOL4)
+
+            with open(simmerger, 'r') as f:
+                for _ in range(SKIPROW):  # skip header lines
+                    next(f)
+                first_data_line = next(f)  # this is the first actual data line
+            Ncols_merger        = len(first_data_line.split())      
+
+        else:
+            simmerger       = ''
+            Ncols_merger    = 0
+    else:
+        simmerger       = ''
+        Ncols_merger    = 0
+
+
     with open(sim, 'r') as f:
         for _ in range(SKIPROW):  # skip header lines
             next(f)
         first_data_line = next(f)  # this is the first actual data line
     Ncols = len(first_data_line.split())
-    print('here:', first_data_line)
+    
     input_1=sim                                                         #simualtion snapshot
     input_2=f"{OUTP}/mags_"+num_snap                       #name of output file 1
     input_3=f"{OUTP}/integrated_mag_"+num_snap             #name of output file 2
-    input_4=METALLICITY                                                 #metallicyt of the simaultion
+    input_4=METALLICITY                                                 #metallicyt of the simulation
     input_5=LOS_VELOCITY                                                #velcoity of the cluster along the line-of-sight (only needed to redshift/blueshit the spectra)
     input_6=",".join(str(c) for c in COLUMNS)
     input_7=SKIPROW
     input_8=Ncols
+    input_9=simbinary                                       #Path
+    input_10=",".join(str(c) for c in COLUMN3)              #Columns (star1, +1 for star2)
+    input_11=Ncols_binary                                   #Number of columns of datafile
+    input_12=simmerger
+    input_13=",".join(str(c) for c in COLUMN4)              #Columns (star1, +1 for star2, +2 for star3)
+    input_14=Ncols_merger
+    
 
     input_values=[
         input_1,
@@ -56,7 +98,13 @@ def compute_mags(i, files):
         input_5,
         input_6,
         input_7,
-        input_8
+        input_8,
+        input_9,
+        input_10,
+        input_11,
+        input_12,
+        input_13,
+        input_14,
         ]
     
     print('Input parameters to FSPF:')
@@ -67,11 +115,21 @@ def compute_mags(i, files):
         # Get input from the user or provide a specific input value
         run_fortran(EXECUTABLE, input_values)
 
-
 files = glob.glob(os.path.join(PATH,SYMBOL+'*'))[:MAX_FILES]   #take all the files 
 files = [f for f in files if all(pat not in f for pat in EXCLUDE)]
 files.sort(key=lambda f: int(re.sub('\D', '', f))) #sort all the file single by increasing snapshot number
 os.makedirs(OUTP, exist_ok=True)
+
+
+if SYMBOL3 != '':
+    binaries = glob.glob(os.path.join(PATH,SYMBOL3+'*'))
+else:
+    binaries = None
+if SYMBOL4 != '':
+    mergers = glob.glob(os.path.join(PATH,SYMBOL4+'*'))
+else:
+    mergers = None
+
 
 #Number of snapshots to read
 number_snapshots=len(files)

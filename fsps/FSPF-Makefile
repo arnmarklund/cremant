@@ -41,7 +41,7 @@ F90FLAGS = -O -cpp
 
 PROGS = magout
 
-COMMON = sps_vars.o sps_utils.o compsp.o csp_gen.o ssp_gen.o \
+COMMON = sps_vars.o sps_utils.o get_stars.o compsp.o csp_gen.o ssp_gen.o \
         getmags.o locate.o funcint.o sps_setup.o pz_convol.o \
         get_tuniv.o intsfwght.o imf.o imf_weight.o add_dust.o \
         getspec.o sbf.o add_bs.o mod_hb.o add_remnants.o getindx.o \
@@ -58,9 +58,13 @@ clean : rm -rf *.o *.mod *.MOD *~ *.exe
 magout : output_mag.o $(COMMON)
 	$(F90) -o output_mag.exe output_mag.o $(COMMON)
 
-output_mag.o : sps_vars.o sps_utils.o
+sps_utils.o : sps_vars.o
 
-sps_utils.o :  sps_vars.o
+get_stars.o : sps_vars.o sps_utils.o
+
+output_mag.o : sps_vars.o sps_utils.o get_stars.o
+
+
 
 %.o : %.f90
 	$(F90) $(F90FLAGS) -o $@ -c $<

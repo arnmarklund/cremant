@@ -38,6 +38,7 @@ class Mock:
         mass_index      :   column index of stellar mass in data
         pos_index       :   column index of x,y,z in data
         vel_index       :   column index of vx,vy,vz in data
+        radius_index    :   column index of stellar type in data
         type_index      :   column index of stellar type in data
         """
         #TODO: take as input only the paths to data and mags? Need to work out how to specify the indices?
@@ -94,10 +95,15 @@ class Mock:
         else:
             self.vxyz = [5,6,7]
 
+        if 'radius_index' in passed_kwargs:
+            self.stellar_type = kwargs['radius_index']
+        else:
+            self.stellar_type = 8
+
         if 'type_index' in passed_kwargs:
             self.stellar_type = kwargs['mass_index']
         else:
-            self.stellar_type = 14
+            self.stellar_type = 9
 
         # Ensure output folder exists
         os.makedirs(self.output_folder, exist_ok=True)
