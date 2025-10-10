@@ -4,7 +4,22 @@
  Binary system found
  Binary system found
  Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
+ Binary system found
 Ncols3: 0
  Magnitude calculation ended
- Total number of star input:       246580
- Total number of star calculated:       246117
+ Total number of star input:      1375319
+ Total number of star calculated:      1372882

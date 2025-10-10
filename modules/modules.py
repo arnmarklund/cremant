@@ -26,13 +26,12 @@ class Mock:
             versor              =   (1,0,0),
             rotation_angle_2d   =   0.0,        #deg
             distance            =   1.0,        #kpc
-            output_folder       =   "output",            
+            output_folder       =   "output",
             photometric_filter  = ('F336W', 'F475W', 'F814W'),
             **kwargs
             ):
         """
-        
-        
+    
         kwargs:
         stellar_index   :   column index of stellar id in data
         mass_index      :   column index of stellar mass in data
@@ -96,12 +95,12 @@ class Mock:
             self.vxyz = [5,6,7]
 
         if 'radius_index' in passed_kwargs:
-            self.stellar_type = kwargs['radius_index']
+            self.radius = kwargs['radius_index']
         else:
-            self.stellar_type = 8
+            self.radius = 8
 
         if 'type_index' in passed_kwargs:
-            self.stellar_type = kwargs['mass_index']
+            self.stellar_type = kwargs['type_index']
         else:
             self.stellar_type = 9
 
@@ -167,7 +166,7 @@ class Mock:
             (self.fov_y/2) - self.Y_C   , #y_top
         )
 
-        self.ellip, self.position_angle = get_ellipticity(
+        self.ellipticity, self.position_angle = get_ellipticity(
             x_rot,
             y_rot,
             self.X_C,
@@ -197,7 +196,7 @@ class Mock:
 
         i_pix, j_pix, mags, data = self.project_to_grid()
         
-        images = []
+        images = {}
         
         for f in self.filters:        
             flux = np.where(
@@ -212,7 +211,7 @@ class Mock:
                 range=[[0, self.ny], [0, self.nx]],
                 weights=flux
             )
-            images.append(img)
+            images[f] = img
 
         # Mass map
         mass_map, _, _ = np.histogram2d(
@@ -221,7 +220,7 @@ class Mock:
             range=[[0, self.ny], [0, self.nx]],
             weights=data[:,self.stellar_mass]
         )
-        images.append(mass_map)
+        images['mass'] = mass_map
 
         # Number map
         nums_map, _, _ = np.histogram2d(
@@ -229,9 +228,27 @@ class Mock:
             bins=[self.ny, self.nx],
             range=[[0, self.ny], [0, self.nx]]         
         )
-        images.append(nums_map)
+        images['nums'] = nums_map
         
-        return np.array(images)
+        return images
+
+    def get_psfs(self, path, filters = None, dtype = '.dat'):
+        psfs = {}
+        if filters is None:
+            iterate = self.filters
+        else:
+            iterate = filters
+        for i,f in enumerate(iterate):
+            file = os.path.join(path, f'PSF_{f}{dtype}')
+            if dtype == '.dat':
+                psf_data = np.loadtxt(file)
+                Npsf = int(np.sqrt(psf_data.shape[0]))    
+                psfs[f] = psf_data[:,-1].reshape((Npsf, Npsf))
+            elif dtype == '.npy':                
+                psfs[f] = np.load(file)
+            else:
+                raise ValueError('file format currently not supported')
+        return psfs
 
     def convolve(self, images, psfs, sigma = None):
         
@@ -250,10 +267,54 @@ class Mock:
             mock_images['mass'] = gaussian_filter(images['mass'], kernel)
         return mock_images
 
+    def get_remnants(self):
+
+        st_types = self.data[:,self.stellar_type]
+
+        BHs = self.data[st_types == 14]
+        NSs = self.data[st_types == 13]
+        WDs = self.data[np.isin(st_types, [10,11,12])]
+
+        self.NBHs = len(BHs)
+        self.MBHs = np.sum(BHs[:,self.stellar_mass])
+
+        self.NNSs = len(NSs)
+        self.MNSs = np.sum(NSs[:,self.stellar_mass])
+
+        self.NWDs = len(WDs)
+        self.MWDs = np.sum(WDs[:,self.stellar_mass])
 
 
+def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets):
+    """
+    path: path to file
+    n_stars: number of stars per row
+    shared_pos_slice: slice for positions
+    shared_vel_slice: slice for velocities
+    per_star_cols: dict of per-star field offsets (relative to star block)
+    block_offsets: list of absolute offsets for each star's block
+    """
 
+    data = np.loadtxt(path)
 
+    all_star_blocks = []
+    for i in range(n_stars):
+        # compute absolute columns for this star
+        cols = [
+            block_offsets[i] + per_star_cols["name"],
+            block_offsets[i] + per_star_cols["mass"],
+            *range(shared_pos_slice.start, shared_pos_slice.stop),
+            *range(shared_vel_slice.start, shared_vel_slice.stop),
+            block_offsets[i] + per_star_cols["radius"],
+            block_offsets[i] + per_star_cols["stellar_type"],
+        ]
+        if data.ndim > 1:
+            all_star_blocks.append(data[:, cols])
+        else:
+            all_star_blocks.append(data[cols])
+
+    # concatenate vertically: one row per star
+    return np.vstack(all_star_blocks)
 
 
 #TODO: hist the simulation onto the grid. Make cases depending on the stellar type

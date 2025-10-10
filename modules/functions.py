@@ -1,6 +1,6 @@
 import numpy as np
 
-def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_max = np.inf):
+def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_min = 0, R_max = np.inf):
     
     """
     Compute the elliptical radius for a set of (x, y) coordinates.
@@ -36,7 +36,7 @@ def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_max = np.inf):
     relxy = relx*rely
 
     r       = np.sqrt(relx2 + rely2)
-    mask    = r <= R_max
+    mask    = (r > R_min) & (r <= R_max)
     Ntot    = len(r[mask])
 
     if not isinstance(m, (float, int)):
@@ -64,7 +64,7 @@ def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_max = np.inf):
     #semi_minor = np.sqrt(lambda2)
     return ellip, position_angle #semi_major, semi_minor
 
-def get_triaxiality(x, y, z, x_c=0., y_c=0., z_c=0., m=1.0, R_max=np.inf):
+def get_triaxiality(x, y, z, x_c=0., y_c=0., z_c=0., m=1.0, R_min = 0, R_max=np.inf):
     """
     Compute the 3D shape tensor and triaxiality of a distribution of points.
 
@@ -101,7 +101,7 @@ def get_triaxiality(x, y, z, x_c=0., y_c=0., z_c=0., m=1.0, R_max=np.inf):
 
     # Apply radial cut
     r = np.sqrt(relx**2 + rely**2 + relz**2)
-    mask = r <= R_max
+    mask = (r > R_min) & (r <= R_max)
 
     relx, rely, relz = relx[mask], rely[mask], relz[mask]
     if not isinstance(m, (float, int)):

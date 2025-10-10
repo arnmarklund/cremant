@@ -4,7 +4,7 @@ import glob
 import re
 import subprocess           #to run fortran program
 
-from modules.input_fspf import *
+from modules.input import *
 
 
 def run_fortran(exe_path, inputs):
@@ -115,12 +115,25 @@ def compute_mags(i, files):
         # Get input from the user or provide a specific input value
         run_fortran(EXECUTABLE, input_values)
 
-files = glob.glob(os.path.join(PATH,SYMBOL+'*'))[:MAX_FILES]   #take all the files 
-files = [f for f in files if all(pat not in f for pat in EXCLUDE)]
-files.sort(key=lambda f: int(re.sub('\D', '', f))) #sort all the file single by increasing snapshot number
+all_files = glob.glob(os.path.join(PATH,SYMBOL+'*'))[:MAX_FILES]   #take all the files 
+all_files = [f for f in all_files if all(pat not in f for pat in EXCLUDE)]
+all_files.sort(key=lambda f: int(re.sub('\D', '', f))) #sort all the file single by increasing snapshot number
+
+done_files = glob.glob(os.path.join(OUTP,'mags*'))
+
+def extract_snapshot_num(filename):
+    m = re.search(r'(\d+)$', filename)
+    return int(m.group(1)) if m else None
+
+snaps1 = {extract_snapshot_num(f):f for f in all_files}
+snaps2 = {extract_snapshot_num(f):f for f in done_files}
+
+files = [path for num,path in snaps1.items() if num not in snaps2]
+
 os.makedirs(OUTP, exist_ok=True)
 
 
+#Get all the binaries and merger files, later check if current snapshot has any of these
 if SYMBOL3 != '':
     binaries = glob.glob(os.path.join(PATH,SYMBOL3+'*'))
 else:
