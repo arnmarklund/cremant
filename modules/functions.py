@@ -1,6 +1,6 @@
 import numpy as np
 
-def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_min = 0, R_max = np.inf):
+def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_min = 0, R_max = np.inf, mask = None):
     
     """
     Compute the elliptical radius for a set of (x, y) coordinates.
@@ -35,9 +35,11 @@ def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_min = 0, R_max = np.inf
     rely2 = rely*rely
     relxy = relx*rely
 
-    r       = np.sqrt(relx2 + rely2)
-    mask    = (r > R_min) & (r <= R_max)
-    Ntot    = len(r[mask])
+    if mask is None:
+        r       = np.sqrt(relx2 + rely2)
+        mask    = (r > R_min) & (r <= R_max)
+    
+    Ntot    = len(relx[mask])
 
     if not isinstance(m, (float, int)):
         m = m[mask]
@@ -54,17 +56,21 @@ def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_min = 0, R_max = np.inf
     lambda2 = 0.5 * (trace - np.sqrt(discr))        #Smaller eigenvalue
     
     ellip   = 1.0 - np.sqrt(lambda2 / lambda1)      #Ellipticity
-                                
-    if np.abs(Ixy) < 1e-10:
-        position_angle = 0.0 if Ixx > Iyy else np.pi / 2
-    else:
-        position_angle = 0.5 * np.arctan2(2 * Ixy, Ixx - Iyy)
 
-    #semi_major = np.sqrt(lambda1)
-    #semi_minor = np.sqrt(lambda2)
+
+    
+    #if np.abs(Ixy) < 1e-10:
+    #    if ellip < 0.05:
+    #        position_angle = 0.0
+    #    else:
+    #        position_angle = 0.0 if Ixx > Iyy else np.pi / 2
+    #else:
+    #    position_angle = 0.5 * np.arctan2(2 * Ixy, Ixx - Iyy)
+    position_angle = 0.5 * np.arctan2(2 * Ixy, Ixx - Iyy)
+
     return ellip, position_angle #semi_major, semi_minor
 
-def get_triaxiality(x, y, z, x_c=0., y_c=0., z_c=0., m=1.0, R_min = 0, R_max=np.inf):
+def get_triaxiality(x, y, z, x_c=0., y_c=0., z_c=0., m=1.0, R_min = 0, R_max=np.inf, mask = None):
     """
     Compute the 3D shape tensor and triaxiality of a distribution of points.
 
@@ -99,9 +105,10 @@ def get_triaxiality(x, y, z, x_c=0., y_c=0., z_c=0., m=1.0, R_min = 0, R_max=np.
     rely = y - y_c
     relz = z - z_c
 
-    # Apply radial cut
-    r = np.sqrt(relx**2 + rely**2 + relz**2)
-    mask = (r > R_min) & (r <= R_max)
+    if mask is None:
+        # Apply radial cut
+        r = np.sqrt(relx**2 + rely**2 + relz**2)
+        mask = (r > R_min) & (r <= R_max)
 
     relx, rely, relz = relx[mask], rely[mask], relz[mask]
     if not isinstance(m, (float, int)):
@@ -158,9 +165,381 @@ def get_radial_profile(img, x_c : int = 0, y_c : int = 0, axis = (0,1)):
 
 
 
+def get_rotation_axis(positions, velocities, masses=None, center_pos=None, center_vel=None,
+                        return_unit=True, R_min = 0, R_max = np.inf, mask = None):
+    """
+    Compute angular momentum vector, PA (deg) in xy plane, and polar angle theta (deg from +z).
+    
+    positions: (N,3) array (x,y,z)
+    velocities: (N,3) array (vx,vy,vz)
+    masses: None or (N,) array
+    center_pos: None or (3,) subtract from positions
+    center_vel: None or (3,) subtract from velocities
+    return_unit: if True, return unit vector for axis
+    fold_axis: if True, return PA in [0,180) and theta folded into [0,90]
+    
+    Returns: L_vec (3,), L_mag, unit_vec (3,), PA_deg, theta_deg
+    """
+    # center
+    if center_pos is None:
+        center_pos = np.mean(positions, axis = 0)
+    if center_vel is None:
+        center_vel = np.mean(velocities, axis = 0)
+    
+    if mask is None:
+        x,y,z = positions.T
+        x_c, y_c, z_c = center_pos
+        # Shift to center
+        relx = x - x_c
+        rely = y - y_c
+        relz = z - z_c
+
+        # Apply radial cut
+        r = np.sqrt(relx**2 + rely**2 + relz**2)
+        mask = (r > R_min) & (r <= R_max)
+
+    pos = positions[mask]
+    vel = velocities[mask]
+
+    pos = pos - center_pos
+    vel = vel - center_vel
+
+    # masses
+    if masses is None:
+        masses = np.ones(pos.shape[0], dtype=float)
+    else:
+        masses = masses[mask]
+    masses = np.asarray(masses, dtype=float).reshape(-1, 1)  # (N,1) for broadcasting
+
+    # compute per-particle angular momentum m (r x v)
+    per_L = masses * np.cross(pos, vel)    # shape (N,3)
+    L = per_L.sum(axis=0)                  # total angular momentum vector
+    L_mag = np.linalg.norm(L)
+    if L_mag == 0:
+        raise ValueError("Total angular momentum is zero.")
+
+    # projected position angle in xy-plane: arctan2(Ly, Lx)
+    pa_rad = np.arctan2(L[1], L[0])   # radians in (-pi, pi]
+    pa_deg = np.degrees(pa_rad)
+
+    # polar/inclination angle measured from +z axis
+    # note: v_z = cos(theta) if unit vector
+    theta_rad = np.arccos(np.clip(L[2] / L_mag, -1.0, 1.0))
+    theta_deg = np.degrees(theta_rad)
+
+    return L, L_mag, pa_deg, theta_deg
 
 
+def rotated_ellipse(x, a, b, theta): #Perplexity's implementation
+    cos_theta = np.cos(theta)
+    sin_theta = np.sin(theta)
+    xc = x[0]
+    yc = x[1]
+    xct = xc * cos_theta + yc * sin_theta
+    yct = -xc * sin_theta + yc * cos_theta
+    return ((xct / a) ** 2 + (yct / b) ** 2) - 1
+
+def fit_ellipse(x, y): #Perplexity
+    p0 = np.array([np.std(x), np.std(y), 0])
+    coords = np.row_stack((x, y))
+    params, pcov = curve_fit(rotated_ellipse, coords, np.zeros_like(x), p0=p0)
+        
+    if params[0] < params[1]: #We do not require any given orientation
+        params, pcov = curve_fit(rotated_ellipse, coords[::-1], np.zeros_like(x), p0=p0[[1,0,2]])
+    
+    return params, pcov #np.sqrt(np.diag(pcov)) #WARNING: ADD CORRELATION??
 
 
+def ellipse_errors(a, b, sigma_a, sigma_b, cov_ab=None, rho=None):
+    """
+    Return r_eq, sigma_r, ellip, sigma_ellip.
+    a, b, sigma_a, sigma_b may be scalars or numpy arrays (broadcastable).
+    Provide either cov_ab (covariance) OR rho (correlation) to include covariance.
+    """
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    sa = np.asarray(sigma_a, dtype=float)
+    sb = np.asarray(sigma_b, dtype=float)
+
+    if cov_ab is None and rho is not None:
+        cov_ab = rho * sa * sb
+    if cov_ab is None:
+        cov_ab = np.zeros_like(sa)
+
+    # Sanity: avoid division by zero
+    tiny = 1e-6
+    a_safe = np.where(a == 0, tiny, a)
+    b_safe = np.where(b == 0, tiny, b)
+
+    r_eq = np.sqrt(a_safe * b_safe)
+    # sigma_r^2
+    term_a = (r_eq / (2.0 * a_safe))**2 * sa**2
+    term_b = (r_eq / (2.0 * b_safe))**2 * sb**2
+    term_cov = 2.0 * (r_eq / (2.0 * a_safe)) * (r_eq / (2.0 * b_safe)) * cov_ab
+    var_r = term_a + term_b + term_cov
+    sigma_r = np.sqrt(np.maximum(var_r, 0.0))
+
+    # ellipticity e = 1 - b/a
+    ellip = 1.0 - b_safe / a_safe
+    deda = (b_safe / a_safe**2)
+    dedb = -1.0 / a_safe
+    var_e = (deda**2) * sa**2 + (dedb**2) * sb**2 + 2.0 * deda * dedb * cov_ab
+    sigma_ellip = np.sqrt(np.maximum(var_e, 0.0))
+
+    #return r_eq, sigma_r, ellip, sigma_ellip
+    return sigma_r, sigma_ellip
+
+
+def histN(x, nbin): #Credit to farenorth | Stockoverflow
+    npt = len(x)
+    return np.interp(np.linspace(0, npt, nbin + 1),
+                     np.arange(npt),
+                     np.sort(x))
+
+def get_bins(radius, particles_per_bin):
+    """
+    Assign particles to bins such that each bin contains the same number of particles.
+    
+    Parameters
+    ----------
+    data : array-like, shape (N,)
+        1D array of particle values (e.g., radii, masses, etc.)
+    particles_per_bin : int
+        Number of particles desired in each bin
+    
+    Returns
+    -------
+    bin_indices : ndarray of shape (N,)
+        Integer bin index assigned to each particle
+    edges : ndarray
+        Bin edges corresponding to the first and last values in each bin
+    """
+    
+    N = len(radius)    
+    # Sort data and keep track of original indices
+    sort_idx = np.argsort(radius)
+    sorted_data = radius[sort_idx]
+    
+    # Determine number of bins
+    n_bins = int(np.ceil(N / particles_per_bin))
+    
+    # Assign bin numbers
+    bin_indices_sorted = np.repeat(np.arange(n_bins), particles_per_bin)[:N]
+    
+    # Recover original order
+    bin_indices = np.empty_like(bin_indices_sorted)
+    bin_indices[sort_idx] = bin_indices_sorted
+    
+    # Compute bin edges (min and max of each bin)
+    edges = [sorted_data[i*particles_per_bin:(i+1)*particles_per_bin][-1] 
+             if (i+1)*particles_per_bin <= N else sorted_data[-1] 
+             for i in range(n_bins)]
+    edges = np.array([sorted_data[0]] + edges)  # include leftmost edge
+    
+    #return bin_indices, edges
+    return edges
+
+def get_ellipticity_iso(
+        DATA, 
+        K = 20, 
+        N = 100, 
+        m_min = 0., 
+        m_max = 1000.,
+        levels = np.array([0.2, 0.4, 0.6, 0.8]),         
+        percentile = 0.95,
+        cmap = 'seismic',
+        angles = np.linspace(0., 2*np.pi, 1000),
+        fbin = None):
+
+    xi,yi,zi = 2,3,4
+
+    if K < 15 and K > -1: #Stellar type mask
+        data = DATA[DATA[:,-1] == K].copy()
+    else:
+        data = DATA.copy()
+    
+    data = data[(data[:,1] > m_min)*(data[:,1] < m_max)] 
+
+    rfo   = cartesian_to_spherical(*data[:,2:8].T)
+    rfo   = np.array(rfo).T
+    
+    order = np.argsort(rfo[:,0])
+
+    data = data[order]
+    rfo  = rfo[order]
+    
+    xylim = rfo[int(percentile*len(rfo)),0]
+    #print(xylim)
+    if fbin is None:
+        bins = [np.linspace(-xylim, xylim, N)]*2 #applied in all directions
+    
+    #elif isinstance(fbin, str) and fbin == 'voronoi':
+    #    vb = VoronoiBinning(x, y, np.ones_like(x), N)
+    #    vb.run_voronoi()
+    #    bin_numbers = vb.bin_number
+    
+    else:
+        bins = [np.clip(fbin(data[:,2], N),-xylim,xylim)]*2 #do this along x 
+        print(bins)
+
+    Hxy, x1, y1 = np.histogram2d(data[:,xi], data[:,yi], bins = bins, density = False)
+    x, y = 0.5*(x1[:-1] + x1[1:]), 0.5*(y1[:-1] + y1[1:])
+    
+    Hxz, _, z1 = np.histogram2d(data[:,xi], data[:,zi], bins = bins, density = False)
+    z = 0.5*(z1[:-1] + z1[1:])
+    
+    Hyz, _, _ = np.histogram2d(data[:,yi], data[:,zi], bins = bins, density = False)
+    
+    #norm = mpl.colors.LogNorm(vmin=None, vmax=np.max((Hxy.max(), Hxz.max(), Hyz.max())))
+    norm = plt.Normalize(vmin=None, vmax=np.max((Hxy.max(), Hxz.max(), Hyz.max()))) #
+
+    not_a_figure = plt.figure()
+    csxy = plt.contour(x, y, Hxy.T, norm = norm, levels = levels*Hxy.max(), linestyles = 'solid', cmap = cmap)
+    csxz = plt.contour(x, z, Hxz.T, norm = norm, levels = levels*Hxz.max(), linestyles = 'solid', cmap = cmap)
+    csyz = plt.contour(y, z, Hyz.T, norm = norm, levels = levels*Hyz.max(), linestyles = 'solid', cmap = cmap)
+    plt.close(not_a_figure)
+
+    ellipse_xy       = np.empty((3, len(csxy.get_paths())))
+    ellipse_xy_err   = np.empty_like(ellipse_xy) #Doesn't include correlation
+
+    ellipse_xz       = np.empty((3, len(csxz.get_paths())))
+    ellipse_xz_err   = np.empty_like(ellipse_xz) #Doesn't include correlation
+
+    ellipse_yz       = np.empty((3, len(csyz.get_paths())))
+    ellipse_yz_err   = np.empty_like(ellipse_yz) #Doesn't include correlation
+
+    XY = np.empty((len(csxy.get_paths()), 2, len(angles))) #X,Y data for best fit ellipses
+    XZ = np.empty((len(csxz.get_paths()), 2, len(angles))) #X,Y data for best fit ellipses
+    YZ = np.empty((len(csyz.get_paths()), 2, len(angles))) #X,Y data for best fit ellipses
+
+    for P,XX,exx,exx_err in zip((csxy, csxz, csyz), (XY, XZ, YZ),
+                                (ellipse_xy, ellipse_xz, ellipse_yz),
+                                (ellipse_xy_err, ellipse_xz_err, ellipse_yz_err)):
+
+        for i, path in enumerate(P.get_paths()):
+            lvl = P.levels[i]
+            #color = cmap(norm(lvl))
+            
+            x_l, y_l = path.vertices.T
+
+            try:
+                (a,b,theta), pcov = fit_ellipse(x_l, y_l) #a, b, theta
+                #corr = np.outer(np.sqrt(np.diag(pcov)), np.sqrt(np.diag(pcov)))
+                corr = np.zeros(3)
+                #corr[2:4] = pcov[2,3]
+                       
+                if a < b:                
+                    exx[:,i] = b,a,theta + 0.5*np.pi
+                else:
+                    exx[:,i] = a,b,theta
+
+
+                exx_err[:,i] = np.sqrt(np.diag(pcov) + 2*corr)
+                
+            except RuntimeError and ValueError:
+                exx[:,i] = np.nan
+            
+            XX[i,0,:] = ( exx[0,i]*np.cos(exx[2,i])*np.cos(angles)
+                        - exx[1,i]*np.sin(exx[2,i])*np.sin(angles))
+            
+            XX[i,1,:] = (exx[0,i]*np.sin(exx[2,i])*np.cos(angles)
+                        + exx[1,i]*np.cos(exx[2,i])*np.sin(angles))
+    
+    container = {
+        'XY':               XY,
+        'XZ':               XZ,
+        'YZ':               YZ,        
+        'x':                x, 
+        'y':                y, 
+        'z':                z, 
+        'Hxy':              Hxy, 
+        'Hxz':              Hxz, 
+        'Hyz':              Hyz, 
+        'norm':             norm, 
+        'ellipse_xy':       ellipse_xy,     #a,b,theta!
+        'ellipse_xz':       ellipse_xz, 
+        'ellipse_yz':       ellipse_yz,
+        'ellipse_xy_err':   ellipse_xy_err, 
+        'ellipse_xz_err':   ellipse_xz_err, 
+        'ellipse_yz_err':   ellipse_yz_err,
+        'csxy':             csxy, 
+        'csxz':             csxz, 
+        'csyz':             csyz
+        }
+    
+    return container
+
+def cartesian_to_spherical(x, y, z, vx, vy, vz):
+    """
+    Convert Cartesian positions and velocities to spherical coordinates.
+    
+    Returns:
+        r, theta, phi, vr, vtheta, vphi
+        - theta: polar angle from +z [0, pi]
+        - phi: azimuthal angle in xy-plane [-pi, pi]
+    """
+    x = np.asarray(x)
+    y = np.asarray(y)
+    z = np.asarray(z)
+    vx = np.asarray(vx)
+    vy = np.asarray(vy)
+    vz = np.asarray(vz)
+    
+    #r = np.clip(np.sqrt(x**2 + y**2 + z**2), 1e-2, None)
+    r = np.sqrt(x**2 + y**2 + z**2)
+    theta = np.arccos(np.clip(z / r, -1.0, 1.0))
+    phi = np.arctan2(y, x)
+    
+
+    sin = np.sin
+    cos = np.cos
+    vel = np.vstack([vx, vy, vz]).T
+    #
+    R = np.array([
+        [sin(theta)*cos(phi), sin(theta)*sin(phi), cos(theta)],
+        [cos(theta)*cos(phi), cos(theta)*sin(phi), -sin(theta)],
+        [-sin(phi),            cos(phi),            np.zeros_like(r)]
+    ]).transpose(2, 0, 1)  # shape (N, 3, 3)
+
+    vr, vphi, vtheta = np.einsum('ijk,ik->ij', R, vel).T
+    
+    return r, theta, phi, vr, vphi, vtheta
+
+
+def cartesian_to_cylindrical(x, y, z, vx, vy, vz):
+    """
+    Convert Cartesian positions and velocities to cylindrical coordinates.
+    
+    Returns:
+        R, phi, z, vR, vphi, vz
+        - phi: azimuthal angle in xy-plane [-pi, pi]
+    """
+    x = np.asarray(x)
+    y = np.asarray(y)
+    z = np.asarray(z)
+    vx = np.asarray(vx)
+    vy = np.asarray(vy)
+    vz = np.asarray(vz)
+    
+    R = np.sqrt(x**2 + y**2)
+    R = np.where(R==0, 1e-6, 0)
+    phi = np.arctan2(y, x)
+    
+    vR = (x*vx + y*vy) / R
+    vphi = (x*vy - y*vx) / R
+    
+    return R, phi, z, vR, vphi, vz
+
+
+def sph_to_cart(theta, phi):
+    """
+    Convert polar (theta) and azimuthal (phi) angles in degrees to a unit Cartesian vector.
+    """
+    th = np.radians(theta)
+    ph = np.radians(phi)
+    x = np.sin(th) * np.cos(ph)
+    y = np.sin(th) * np.sin(ph)
+    z = np.cos(th)
+    return np.array([x, y, z])
 
 

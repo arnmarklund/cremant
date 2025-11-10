@@ -1,11 +1,11 @@
 import os
 
 EXECUTABLE      = '/home/marklund/Make_Mags/fsps/src/output_mag.exe'
-SIMULATION      = 'SIM_C_R4_ff02' #'SIM_D_R4_ff02_lk' 
+SIMULATION      = 'SIM_A_R4_ff02_vlk' #
 METALLICITY     = 0.001            #check system.dat for MOCCA
-LOS_VELOCITY    = 0.0
-RUN_PARALLEL    = False
-MAX_FILES       = 2
+LOS_VELOCITY    = 0.0   #TODO: How much would individual stars change with M31's velocity towards us?
+RUN_PARALLEL    = True
+MAX_FILES       = None
 
 SIMTYPE         = 'NBODY'
 
@@ -22,7 +22,7 @@ if SIMTYPE == 'NBODY':
         SKIPROW = 2     #2 for 3GCs_rot
     else:
         SHIFT   = 0
-        SKIPROW = 1
+        SKIPROW = 1     #1
     
     SYMBOL3 = 'binary.40_'
     COLUMN3 = [0,3,22,24,32] #second star has indices + 1
@@ -52,11 +52,12 @@ else:
 
 
 # Mock image generator related paramaters
-NSNAPS      = 2000
-NEXTRA      = 2
+NSNAPS      = 3000
+NEXTRA1     = 3 # rotations/inclincations
+NEXTRA2     = 2 # distances
 INSTRUMENT  = 'HST' #PanSTARRS
 DISTANCE    = 785.0 #kpc
-SIGMA_DIS   = 100.0 #kpc (uniform distirbution between DISTANCE±SIGMA_DIS)
+SIGMA_DIS   = 100.0 #kpc (uniform distirbution between DISTANCE±SIGMA_DIS) ~2 sigma F. Vilardell 2010
 
 
 
@@ -88,31 +89,46 @@ elif INSTRUMENT.upper() == 'PANSTARRS':
 
 
 #NBODY:
-#SIM_500k_A_R2_ff02                     |   mags3
-#SIM_500k_A_R4_ff05                     |   mags16
+#SIM_500k_A_R2_ff02                     |   mags3   (4560) redo
+#SIM_500k_A_R4_ff05                     |   mags16  (3135)
 #SIM_500k_A_R4_ff05_beijing_levelC      |               mags19
-#SIM_500k_D_R4_ff05                     |   mags17
+#SIM_500k_D_R4_ff05                     |   mags17  (1572)
 #
-#SIM_A_R2_ff01                          |   mags1
-#SIM_A_R2_ff01_vlk                      |               mags20
-#SIM_A_R2_ff02                          |   mags4
-#SIM_A_R2_ff05                          |   mags2
-#SIM_A_R2_ff1                           |   mags5
-#SIM_A_R2_ff01_escape_extra             |               mags21
-#SIM_A_R4_ff02                          |   mags8   
+#SIM_A_R2_ff01                          |   mags1   (3071)
+#SIM_A_R2_ff01_vlk                      |               mags20 --> include in mags
+#SIM_A_R2_ff02                          |   mags4   (3598)
+#SIM_A_R2_ff05                          |   mags2   (6142)
+#SIM_A_R2_ff1                           |   mags5   (1427)
+#SIM_A_R4_ff01_escape_extra             |               mags21 
+#SIM_A_R4_ff02                          |   mags8   (2280)
 #SIM_A_R4_ff02_lk                       |               mags22
-#SIM_A_R4_ff02_retr                     |   mags6   
-#SIM_A_R4_ff02_vlk                      |               mags23
+#SIM_A_R4_ff02_retr                     |   mags6   (2169)  --> dont do mock for this one 
+#SIM_A_R4_ff02_vlk                      |               mags23 --> same for this
 #   
-#SIM_A_R4_ff05                          |   mags18
-#SIM_A_R4_ff05_retr                     |   mags7
+#SIM_A_R4_ff05                          |   mags18  (2280)
+#SIM_A_R4_ff05_retr                     |   mags7   (2177)
 #SIM_A_R4_ff1                           |   mags9   hmmm error
 #SIM_A_R4_ff2                           |   mags10  hmmm
-#SIM_B_R4_ff02                          |   mags11  
-#SIM_B_R4_ff02_lk                       |               mags24
-#SIM_C_R4_ff02                          |   mags12
-#SIM_D_R2_ff02                          |   mags13
-#SIM_D_R4_ff02                          |   mags14
-#SIM_D_R4_ff02_lk                       |               mags25
-#SIM_D_R4_ff05                          |   mags15
+#SIM_B_R4_ff02                          |   mags11  (2211)
+#SIM_B_R4_ff02_lk                       |               mags24 redo
+#SIM_C_R4_ff02                          |   mags12  (4966)
+#SIM_D_R2_ff02                          |   mags13  (3074)
+#SIM_D_R4_ff02                          |   mags14  (2249)
+#SIM_D_R4_ff02_lk                       |               mags25 redo
+#SIM_D_R4_ff05                          |   mags15  (2247)
 
+#W6_R4_rot                              |   mags 26
+#W6_R4_retr_rot                         |   mags 27
+#W6_R4_norot                            |   mags 28
+
+#SIM_A_R4_ff02_escape_extra_inclined45  |   mags 29
+
+# 15 simulations with 45731 snapshots (excluding ff > 0.05)
+#TODO: Add the W06 simulations as well?
+#
+
+# Ellipticity with rotation angle:
+#Mags 29 oui
+#Mags 7, 18 (oui, oui)
+#Mags 12 oui??
+#Mags 2 oui
