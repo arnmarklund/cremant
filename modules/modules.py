@@ -4,7 +4,10 @@ import numpy as np
 import astropy.units as u
 
 from astropy.convolution import convolve_fft #change to scipy?
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, fourier_shift
+from numpy.fft import fft2, ifft2
+
+from numba import njit, prange
 
 from .constants import *
 from .functions import get_ellipticity
@@ -285,6 +288,49 @@ class Mock:
         self.MWDs = np.sum(WDs[:,self.stellar_mass])
 
 
+    def create_subpix_mock(self, psfs, sol_mags = sol_mags):
+
+        i_pix, j_pix, mags, data = self.project_to_grid()
+        
+        images = {}
+                
+        for f in self.filters:        
+
+            flux = np.where(
+                data[:,self.stellar_type] > 12,                 #NS or BH
+                1e-9,
+                np.power(10, (0.4 * (sol_mags[f] - mags[f])))
+            )
+            
+            psf = psfs[f]
+                        
+            image = np.zeros((self.nx, self.ny))                        
+            
+            image = looper(image, i_pix, j_pix, flux, psf)
+                        
+            images[f] = image
+
+        # Mass map
+        mass_map, _, _ = np.histogram2d(
+            j_pix, i_pix,
+            bins=[self.ny, self.nx],
+            range=[[0, self.ny], [0, self.nx]],
+            weights=data[:,self.stellar_mass]
+        )
+        images['mass'] = mass_map
+
+        # Number map
+        nums_map, _, _ = np.histogram2d(
+            j_pix, i_pix,
+            bins=[self.ny, self.nx],
+            range=[[0, self.ny], [0, self.nx]]         
+        )
+        images['nums'] = nums_map
+        
+        return images
+
+
+
 def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets):
     """
     path: path to file
@@ -315,6 +361,40 @@ def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_c
 
     # concatenate vertically: one row per star
     return np.vstack(all_star_blocks)
+
+
+def looper(image, i_pix, j_pix, flux, psf):
+    
+    image_shape = image.shape
+    psf_shape = psf.shape
+    psf_center = (psf_shape[0] // 2, psf_shape[1] // 2)    
+        
+    for i,j,F in zip(i_pix, j_pix, flux):
+        
+        # Calculate integer and fractional offsets
+        int_x, frac_x = divmod(i, 1)
+        int_y, frac_y = divmod(j, 1)
+
+        # Shift PSF by fractional pixel offset using Fourier shift
+        shifted_psf = ifft2(fourier_shift(fft2(psf), [-frac_y, -frac_x])).real
+
+        # Calculate pixel ranges to place PSF
+        x_start = int(int_x) - psf_center[1]
+        y_start = int(int_y) - psf_center[0]
+
+        # Handle boundary conditions and add scaled PSF
+        x_end = x_start + psf_shape[1]
+        y_end = y_start + psf_shape[0]
+
+        # Add to image with boundary checks
+        x_slice_img = slice(max(x_start, 0), min(x_end, image_shape[1]))
+        y_slice_img = slice(max(y_start, 0), min(y_end, image_shape[0]))
+
+        x_slice_psf = slice(max(0, -x_start), psf_shape[1] - max(0, x_end - image_shape[1]))
+        y_slice_psf = slice(max(0, -y_start), psf_shape[0] - max(0, y_end - image_shape[0]))
+
+        image[y_slice_img, x_slice_img] += F * shifted_psf[y_slice_psf, x_slice_psf]        
+    return image
 
 
 #TODO: hist the simulation onto the grid. Make cases depending on the stellar type
