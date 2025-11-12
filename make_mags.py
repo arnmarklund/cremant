@@ -83,10 +83,10 @@ def compute_mags(i, files):
     input_7=SKIPROW
     input_8=Ncols
     input_9=simbinary                                       #Path
-    input_10=",".join(str(c) for c in COLUMN3)              #Columns (star1, +1 for star2)
+    input_10=",".join(str(c) for c in COLUMN3) if COLUMN3 is not None else ""             #Columns (star1, +1 for star2)
     input_11=Ncols_binary                                   #Number of columns of datafile
     input_12=simmerger
-    input_13=",".join(str(c) for c in COLUMN4)              #Columns (star1, +1 for star2, +2 for star3)
+    input_13=",".join(str(c) for c in COLUMN4) if COLUMN4 is not None else ""              #Columns (star1, +1 for star2, +2 for star3)
     input_14=Ncols_merger
     
 
@@ -148,16 +148,19 @@ else:
 number_snapshots=len(files)
 loop_range = range(number_snapshots)
 
-if RUN_PARALLEL:
 
-    num_processes = os.cpu_count()
-    with concurrent.futures.ProcessPoolExecutor(max_workers=num_processes) as executor:
-        
-        futures = [executor.submit(compute_mags,index,files) for index in loop_range]
+if __name__ == '__main__':
+    if RUN_PARALLEL:
 
-        # Wait for all tasks to complete
-        concurrent.futures.wait(futures)
+        num_processes = os.cpu_count() if SIMTYPE != 'LIMEPY' else 4
+        print(num_processes, ' cpus')
+        with concurrent.futures.ProcessPoolExecutor(max_workers=num_processes) as executor:
+            
+            futures = [executor.submit(compute_mags,index,files) for index in loop_range]
 
-else:
-    for i in loop_range:
-        compute_mags(i, files)
+            # Wait for all tasks to complete
+            concurrent.futures.wait(futures)
+
+    else:
+        for i in loop_range:
+            compute_mags(i, files)

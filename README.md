@@ -18,16 +18,15 @@ Install fsps, git? Once we have a folder /fsps
 git clone https://github.com/cconroy20/fsps.git
 
 TODO: setenv SPS_home to the path which has the src folder for FSPS
+E.g. in your .bashrc (or equivalent) export SPS_HOME="/Users/username/fsps/"
 
 cd fsps
-cp ../cremant-fsps/* src/
-or
-cp ../cremant-fsps/FSPS-Makefile src/. 
-cp ../cremant-fsps/output_mag.f90 src/. 
-cp ../cremant-fsps/sps_vars.f90 src/. 
+cp ../Cremant/fsps/* src/
 
-cp src
-make -f FSPS-Makefile
+
+
+cd src
+make -f FSPF-Makefile
 
 Voila!
 

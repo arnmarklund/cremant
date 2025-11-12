@@ -18,9 +18,12 @@ files.sort(key=lambda f: int(re.sub('\D', '', f)))                  #sort files 
 outp_folder = os.path.join(OUTP,f'Mocks/')
 os.makedirs(outp_folder, exist_ok=True)
 
-g30_s   = os.path.join('/',*files[0].split('/')[:-1], 'global.30')
-g30     = np.loadtxt(g30_s, skiprows=1)
-t_conv = g30[1,1]/g30[1,0]
+if SIMTYPE == 'NBODY':
+    g30_s   = os.path.join('/',*files[0].split('/')[:-1], 'global.30')
+    g30     = np.loadtxt(g30_s, skiprows=1)
+    t_conv = g30[1,1]/g30[1,0]
+else:
+    t_conv = 1.0
 
 if MAX_FILES is not None:
     NSNAPS = min(MAX_FILES, NSNAPS)

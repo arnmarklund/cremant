@@ -1,20 +1,5 @@
  Setup the spectra libraries, please wait, it will take a while..
 
- Binary system found
- Binary system found
- Binary system found
- Binary system found
- Binary system found
- Binary system found
- Binary system found
- Binary system found
- Binary system found
- Binary system found
- Binary system found
- Binary system found
- Binary system found
- Binary system found
-Ncols3: 0
  Magnitude calculation ended
- Total number of star input:       420859
- Total number of star calculated:       420236
+ Total number of star input:       134808
+ Total number of star calculated:       131978

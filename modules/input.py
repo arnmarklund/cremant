@@ -1,13 +1,13 @@
 import os
 
-EXECUTABLE      = '/home/marklund/Make_Mags/fsps/src/output_mag.exe'
-SIMULATION      = 'SIM_A_R4_ff02_vlk' #
-METALLICITY     = 0.001            #check system.dat for MOCCA
+EXECUTABLE      = '/Users/arnmarklund/piDOC/fsps/src/output_mag.exe'
+SIMULATION      = 'NGC-288' #
+METALLICITY     = 0.0407            #check system.dat for MOCCA
 LOS_VELOCITY    = 0.0   #TODO: How much would individual stars change with M31's velocity towards us?
-RUN_PARALLEL    = True
+RUN_PARALLEL    = False
 MAX_FILES       = None
 
-SIMTYPE         = 'NBODY'
+SIMTYPE         = 'LIMEPY'
 
 if SIMTYPE == 'NBODY':    
     PATH    = f"/home/pbianchini/SimulationsGCs/{SIMULATION}/"
@@ -46,6 +46,21 @@ elif SIMTYPE == 'MOCCA':
     COLUMN4 = None
 
     MOCK_COLUMNS = None
+elif SIMTYPE == 'LIMEPY':
+    PATH    = f"/Users/arnmarklund/piDOC/GC-models/output"
+    OUTP    = f'output/'
+    COLUMNS = [0, 1, 8, 9, 10]          # Should be in order:  id, sm1, rad1, slum1, ik1 
+    SYMBOL  = SIMULATION+'_'
+    SYMBOL2 = '.dat'
+    SKIPROW = 0
+    EXCLUDE = []
+
+    SYMBOL3 = ''                        # Empty string disables
+    COLUMN3 = None                      # None disables
+    SYMBOL4 = ''
+    COLUMN4 = None
+
+    MOCK_COLUMNS = None    
 
 else:
     raise ValueError('Simulation code is not supported')
