@@ -4,7 +4,7 @@ import numpy as np
 import astropy.units as u
 
 from astropy.convolution import convolve_fft #change to scipy?
-from scipy.ndimage import gaussian_filter, fourier_shift
+from scipy.ndimage import gaussian_filter, fourier_shift, zoom
 from numpy.fft import fft2, ifft2
 
 from numba import njit, prange
@@ -329,6 +329,63 @@ class Mock:
         
         return images
 
+    def create_upsampled_mock(self, psfs, zx, sol_mags = sol_mags):
+        
+        i_pix, j_pix, mags, data = self.project_to_grid()
+
+        images = {}
+
+        for f in self.filters:
+
+            # Compute fluxes
+            flux = np.where(
+                data[:, self.stellar_type] > 12,  # NS or BH
+                1e-9,
+                np.power(10, 0.4 * (sol_mags[f] - mags[f]))
+            )
+
+            psf = psfs[f]  # original PSF
+            
+            # 1. Supersample PSF
+            psf_ss = zoom(psf, zx, order=3)  # bicubic interpolation
+            psf_h, psf_w = psf_ss.shape
+            psf_center = np.array(psf_h // 2, psf_w // 2)
+
+            # 2. Create supersampled empty image
+            nx_ss, ny_ss = self.nx * zx, self.ny * zx
+            image_ss = np.zeros((nx_ss, ny_ss), dtype=np.float32)
+
+            # 3. Map star positions to supersampled grid
+            i_ss = (i_pix * zx).astype(int)
+            j_ss = (j_pix * zx).astype(int)
+
+            # 4. Vectorized addition of PSF for each star
+            # Define the PSF footprint offsets
+            dx = np.arange(psf_h) - psf_h // 2
+            dy = np.arange(psf_w) - psf_w // 2
+
+            # Create 2D meshgrid of offsets
+            dx_grid, dy_grid = np.meshgrid(dx, dy, indexing='ij')  # shape (psf_h, psf_w)
+
+            # Flatten offsets for broadcasting
+            dx_flat = dx_grid.ravel()
+            dy_flat = dy_grid.ravel()
+            psf_flat = psf_ss.ravel()
+
+            # Repeat for all stars
+            star_indices = np.arange(len(flux))[:, None]  # shape (N, 1)
+            x_indices = i_ss[:, None] + dx_flat[None, :]
+            y_indices = j_ss[:, None] + dy_flat[None, :]
+
+
+
+            # Add to supersampled image
+            np.add.at(image_ss, (x_indices, y_indices), psf_vals)
+
+            # 5. Downsample to original resolution
+            image = image_ss.reshape(self.nx, SS, self.ny, SS).sum(axis=(1, 3))
+            images[f] = image
+
 
 
 def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets):
@@ -397,5 +454,5 @@ def looper(image, i_pix, j_pix, flux, psf):
     return image
 
 
-#TODO: hist the simulation onto the grid. Make cases depending on the stellar type
-#TODO: make a class/functions for determining properties of the simulation, e.g. ellipticity
+#TODO: Make the sub pixel function a lot faster...
+#TODO: Make a few mock images like this and then try how piDOC behaves!
