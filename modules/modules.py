@@ -4,7 +4,10 @@ import numpy as np
 import astropy.units as u
 
 from astropy.convolution import convolve_fft #change to scipy?
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, fourier_shift, zoom
+from numpy.fft import fft2, ifft2
+
+from numba import njit, prange
 
 from .constants import *
 from .functions import get_ellipticity
@@ -137,7 +140,7 @@ class Mock:
         y_new = x*np.sin(theta) + y*np.cos(theta)
         return x_new, y_new
 
-    def project_to_grid(self):
+    def project_to_grid(self, to_indices = True):
         """
         Apply 3D rotation, shift, distance scaling, 2D rotation, 
         and convert to pixel coordinates
@@ -174,9 +177,13 @@ class Mock:
             R_max=max_rad
         )
 
-        # Convert to pixel indices
-        i_pix = np.floor(x_rot / self.pix_scale).astype(int)
-        j_pix = np.floor(y_rot / self.pix_scale).astype(int)
+        if to_indices:
+            # Convert to pixel indices
+            i_pix = np.floor(x_rot / self.pix_scale).astype(int)
+            j_pix = np.floor(y_rot / self.pix_scale).astype(int)
+        else:
+            i_pix = x_rot / self.pix_scale
+            j_pix = y_rot / self.pix_scale
 
         #Center the image
         i_pix = i_pix + self.nx / 2
@@ -194,7 +201,7 @@ class Mock:
 
     def create_mock(self):
 
-        i_pix, j_pix, mags, data = self.project_to_grid()
+        i_pix, j_pix, mags, data = self.project_to_grid(True)
         
         images = {}
         
@@ -251,7 +258,7 @@ class Mock:
         return psfs
 
     def convolve(self, images, psfs, sigma = None):
-        
+                
         mock_images = {}
         for i,f in enumerate(self.filters):
             mock_images[f] = convolve_fft(images[f], psfs[f])
@@ -283,6 +290,112 @@ class Mock:
 
         self.NWDs = len(WDs)
         self.MWDs = np.sum(WDs[:,self.stellar_mass])
+
+
+    def create_true_mock(self, psfs, sol_mags = sol_mags):
+
+        i_pix, j_pix, mags, data = self.project_to_grid(False)
+        print(i_pix[:10], j_pix[:10])
+        images = {}
+                
+        for f in self.filters:        
+
+            flux = np.where(
+                data[:,self.stellar_type] > 12,                 #NS or BH
+                1e-9,
+                np.power(10, (0.4 * (sol_mags[f] - mags[f])))
+            )
+            
+            psf = psfs[f]
+                        
+            image0 = np.zeros((self.nx, self.ny))                        
+            
+            image = looper(image0, i_pix, j_pix, flux, psf)
+                        
+            images[f] = image
+
+        # Mass map
+        mass_map, _, _ = np.histogram2d(
+            j_pix, i_pix,
+            bins=[self.ny, self.nx],
+            range=[[0, self.ny], [0, self.nx]],
+            weights=data[:,self.stellar_mass]
+        )
+        images['mass'] = mass_map
+
+        # Number map
+        nums_map, _, _ = np.histogram2d(
+            j_pix, i_pix,
+            bins=[self.ny, self.nx],
+            range=[[0, self.ny], [0, self.nx]]         
+        )
+        images['nums'] = nums_map
+        
+        return images
+
+    def create_upsampled_mock(self, psfs, zx, sigma = 0, sol_mags = sol_mags):
+        "zx: binary refinement factor e.g. 2^zx -- since psf always uneven"
+        assert zx < 5 #Maximum allowed for memory and kernel reasons
+
+        factor = 2**zx + 1 #psf needs to be uneven
+
+        print(f'Upsampling each pixel into {factor}x{factor} new pixels')
+        
+        i_pix, j_pix, mags, data = self.project_to_grid(False)
+        print(i_pix[:10], j_pix[:10])
+        images = {}
+
+        upsampled_psf = {}
+
+        for f in self.filters:        
+            flux = np.where(
+                data[:,self.stellar_type] > 12,                 #NS or BH
+                1e-9,
+                np.power(10, (0.4 * (sol_mags[f] - mags[f])))
+            )
+
+
+            #Upsampled approach
+            img, _, _ = np.histogram2d(
+                j_pix, i_pix,
+                bins=[self.ny*factor, self.nx*factor],
+                range=[[0, self.ny], [0, self.nx]],
+                weights=flux
+            )
+
+            #Do the same for the PSF
+            psf = psfs[f]
+            #psf_hi = zoom(psf, zx, order=3)
+            #psf_hi /= psf_hi.sum()  # normalize
+            psf_hi = np.repeat(np.repeat(psf, factor, axis=0), factor, axis=1) / (factor * factor)
+            upsampled_psf[f] = psf_hi
+
+            images[f] = img
+
+        # Mass map
+        mass_map, _, _ = np.histogram2d(
+            j_pix, i_pix,
+            bins=[self.ny, self.nx],
+            range=[[0, self.ny], [0, self.nx]],
+            weights=data[:,self.stellar_mass]
+        )
+        images['mass'] = mass_map
+
+        # Number map
+        nums_map, _, _ = np.histogram2d(
+            j_pix, i_pix,
+            bins=[self.ny, self.nx],
+            range=[[0, self.ny], [0, self.nx]]         
+        )
+        images['nums'] = nums_map
+
+        mock_images = self.convolve(images, upsampled_psf, sigma)
+
+        for f in self.filters:
+            mock_images[f] = mock_images[f].reshape(self.ny, factor, self.nx, factor).sum(axis=(1, 3))
+
+
+        return mock_images
 
 
 def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets):
@@ -317,5 +430,89 @@ def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_c
     return np.vstack(all_star_blocks)
 
 
-#TODO: hist the simulation onto the grid. Make cases depending on the stellar type
-#TODO: make a class/functions for determining properties of the simulation, e.g. ellipticity
+def looper(image, i_pix, j_pix, flux, psf):
+    
+    image_shape = image.shape
+    psf_shape = psf.shape
+    psf_center = (psf_shape[0] // 2, psf_shape[1] // 2)    
+    print('psf nan?', np.isnan(psf).any())
+    print('psf max', np.max(psf))
+    print('psf sum', np.sum(psf))
+
+    counter = 0
+    for i,j,F in zip(i_pix, j_pix, flux):
+        
+        if F == 1e-9: #Stellar remnant
+            print("Stellar remnant! Skipping?")
+            continue
+        elif np.isnan(F):
+            print("Flux is nan! Skipping?")
+            continue
+        elif F < 0:
+            print("Flux is negative! Skipping?")
+            continue            
+
+        # Calculate integer and fractional offsets
+        int_x, frac_x = divmod(i, 1)
+        int_y, frac_y = divmod(j, 1)
+
+        # Shift PSF by fractional pixel offset using Fourier shift
+        shifted_psf = ifft2(fourier_shift(fft2(psf), [-frac_y, -frac_x])).real
+        
+        #shifted_psf = np.clip(shifted_psf, 0, np.inf)
+        shifted_psf = np.abs(shifted_psf)
+        shifted_psf /= shifted_psf.sum()
+
+        if np.isnan(shifted_psf).any():
+            np.nan_to_num(shifted_psf, False)
+            print('psf_shifted nan')
+            print('psf_shifted max', np.nanmax(shifted_psf))
+            print('psf_shifted sum', np.nansum(shifted_psf))        
+        elif (shifted_psf < 0).any():
+            print('psf_shifted < 0')
+            print('psf_shifted min', np.nanmin(shifted_psf))
+            print('psf_shifted max', np.nanmax(shifted_psf))
+            print('psf_shifted sum', np.nansum(shifted_psf))                
+
+        # Calculate pixel ranges to place PSF
+        x_start = int(int_x) - psf_center[1]
+        y_start = int(int_y) - psf_center[0]
+
+        # Handle boundary conditions and add scaled PSF
+        x_end = x_start + psf_shape[1]
+        y_end = y_start + psf_shape[0]
+
+        # Add to image with boundary checks
+        x_slice_img = slice(max(x_start, 0), min(x_end, image_shape[1]))
+        y_slice_img = slice(max(y_start, 0), min(y_end, image_shape[0]))
+
+        x_slice_psf = slice(max(0, -x_start), psf_shape[1] - max(0, x_end - image_shape[1]))
+        y_slice_psf = slice(max(0, -y_start), psf_shape[0] - max(0, y_end - image_shape[0]))
+
+        convolved_star = F * shifted_psf[y_slice_psf, x_slice_psf]
+
+        if np.isnan(convolved_star).any():
+            print('convolved_star nan!')
+            print('Flux is', F)
+            print('x_slice_img is', x_slice_img)
+            print('y_slice_img is', y_slice_img)
+            print('x_slice_psf is', x_slice_psf)
+            print('y_slice_psf is', y_slice_psf)
+        elif np.any(convolved_star < 0):
+            print('convolved_star < 0!')
+            print('Flux is', F)            
+            print('x_slice_img is', x_slice_img)
+            print('y_slice_img is', y_slice_img)
+            print('x_slice_psf is', x_slice_psf)
+            print('y_slice_psf is', y_slice_psf)
+
+
+        image[y_slice_img, x_slice_img] += convolved_star
+        counter += 1
+
+    print(counter, len(i_pix))
+    return image
+
+
+#TODO: Make the sub pixel function a lot faster...
+#TODO: Make a few mock images like this and then try how piDOC behaves!
