@@ -23,8 +23,8 @@ class Mock:
             fov_y               =   None,             
             X_C                 =   0.0,        #arcsec
             Y_C                 =   0.0,        #arcsec
-            rotation_angle_3d   =   0.0,        #deg
             versor              =   (1,0,0),
+            rotation_angle_3d   =   0.0,        #deg
             rotation_angle_2d   =   0.0,        #deg
             distance            =   1.0,        #kpc
             output_folder       =   "output",
@@ -40,8 +40,8 @@ class Mock:
         fov_y               :   Number of pixels along y if different to x, default: None,
         X_C                 :   Offset from center of image to place the cluster in x, default: 0
         Y_C                 :   Offset from center of image to place the cluster in y, default: 0
-        rotation_angle_3d   :   Rotate the cluster in 3D cartesian coordinates [deg], default: 0
         versor              :   Axis around which the cluster is rotated by rotation_angle_3d, default: (1,0,0)
+        rotation_angle_3d   :   Rotate the cluster in 3D cartesian coordinates [deg], default: 0
         rotation_angle_2d   :   Rotate the projected cluster in the image [deg], default: 0
         distance            :   Distance at which to place the cluster [kpc], default: 1
         output_folder       :   Path to the outputfolder where the mock images will be saved
@@ -69,24 +69,15 @@ class Mock:
             self.fov_y = fov_y
         
         self.pix_scale          = pix_scale
-        self.rotation_angle_3d  = np.radians(rotation_angle_3d)
         self.versor             = np.array(versor)/np.linalg.norm(versor)
+        self.rotation_angle_3d  = np.radians(rotation_angle_3d)
         self.rotation_angle_2d  = np.radians(rotation_angle_2d)
         self.X_C                = X_C
         self.Y_C                = Y_C
         self.distance           = distance * 1000. #kpc --> pc
         self.output_folder      = output_folder
 
-        # For defining the FoV
-        self.nx = int(np.ceil(self.fov_x / self.pix_scale))
-        self.ny = int(np.ceil(self.fov_y / self.pix_scale))
-
-        # Create 2D grid
-        self.x_grid = np.linspace(0, self.fov_x, self.nx, endpoint=False)
-        self.y_grid = np.linspace(0, self.fov_y, self.ny, endpoint=False)
-        self.X_grid, self.Y_grid = np.meshgrid(self.x_grid, self.y_grid, indexing='xy')
-
-
+        self.compute_grid()
 
         passed_kwargs = list(kwargs.keys())     #Defaults to nbody
         if 'stellar_index' in passed_kwargs:
@@ -124,6 +115,28 @@ class Mock:
 
         self.rad_2_arcsec   = u.rad.to(u.arcsec)
         self.sol_mags       = sol_mags
+
+    def compute_grid(self):
+        # For defining the FoV
+        self.nx = int(np.ceil(self.fov_x / self.pix_scale))
+        self.ny = int(np.ceil(self.fov_y / self.pix_scale))
+
+        # Create 2D grid
+        self.x_grid = np.linspace(0, self.fov_x, self.nx, endpoint=False)
+        self.y_grid = np.linspace(0, self.fov_y, self.ny, endpoint=False)
+        self.X_grid, self.Y_grid = np.meshgrid(self.x_grid, self.y_grid, indexing='xy')
+    
+    def compute_grid34(self):
+        # For defining the FoV
+        self.nx = self.fov_x / self.pix_scale
+        self.ny = self.fov_y / self.pix_scale
+                
+        self.x_edges = (np.arange(self.nx + 1) - self.nx / 2.0) * self.pix_scale
+        self.y_edges = (np.arange(self.ny + 1) - self.ny / 2.0) * self.pix_scale
+        
+        self.x_grid = 0.5 * (self.x_edges[:-1] + self.x_edges[1:])
+        self.y_grid = 0.5 * (self.y_edges[:-1] + self.y_edges[1:])
+        self.X_grid, self.Y_grid = np.meshgrid(self.x_grid, self.y_grid, indexing='xy')
 
     def rotate_3d(self, positions):
         """
@@ -198,10 +211,10 @@ class Mock:
 
         #Center the image
         i_pix = i_pix + self.nx / 2
-        j_pix = j_pix + self.ny / 2        
+        j_pix = j_pix + self.ny / 2      
 
         # Mask out-of-bounds
-        mask    = (i_pix >= 0) & (i_pix <= self.nx) & (j_pix >= 0) & (j_pix <= self.ny)
+        mask    = (i_pix >= 0) & (i_pix < self.nx) & (j_pix >= 0) & (j_pix < self.ny)
         i_pix   = i_pix[mask]
         j_pix   = j_pix[mask]
 

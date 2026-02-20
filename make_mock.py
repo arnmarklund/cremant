@@ -67,8 +67,7 @@ def create_mock(i):
         mags    = single.replace(PATH, OUTP).replace(SYMBOL,'mags_').replace(SYMBOL2,'')
         snap    = single.split(SYMBOL)[-1]
 
-        data = []
-        print(len(MOCK_COLUMNS), np.loadtxt(single).shape, single)
+        data = []        
         data.append(np.loadtxt(single)[:,MOCK_COLUMNS])
         if SIMTYPE == 'NBODY':
             binary  = single.replace('single', 'binary')
@@ -184,7 +183,6 @@ def create_mock(i):
         ellipticity = mocker.ellipticity
         pos_angle   = mocker.position_angle
         mocker.get_remnants()               #Get numbers and masses of stellar remnants!
-
 
         #Convolves the images with psf | mass (and nums) are not convolved, optional with sigma: gaussian kernel.
         
