@@ -14,14 +14,18 @@ pip install requirements.txt
 
 
 
-Install fsps, git? Once we have a folder /fsps
+Install fsps outside Cremant, use git? Once we have a folder /fsps
 
 git clone https://github.com/cconroy20/fsps.git
 
 TODO: setenv SPS_home to the path which has the src folder for FSPS
 E.g. in your .bashrc (or equivalent) export SPS_HOME="/Users/username/fsps/"
 
+
+Enter the actual fsps folder (e.g. real FSPS path)
+
 cd fsps
+
 cp ../Cremant/fsps/* src/
 
 
