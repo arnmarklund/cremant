@@ -1,4 +1,14 @@
+import os
 import numpy as np
+from scipy.optimize import curve_fit
+
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+from mpl_toolkits.axes_grid1.inset_locator import inset_axes
+from matplotlib.animation import FuncAnimation, PillowWriter
+from PIL import Image
+
+
 
 def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_min = 0, R_max = np.inf, mask = None):
     
@@ -57,15 +67,6 @@ def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_min = 0, R_max = np.inf
     
     ellip   = 1.0 - np.sqrt(lambda2 / lambda1)      #Ellipticity
 
-
-    
-    #if np.abs(Ixy) < 1e-10:
-    #    if ellip < 0.05:
-    #        position_angle = 0.0
-    #    else:
-    #        position_angle = 0.0 if Ixx > Iyy else np.pi / 2
-    #else:
-    #    position_angle = 0.5 * np.arctan2(2 * Ixy, Ixx - Iyy)
     position_angle = 0.5 * np.arctan2(2 * Ixy, Ixx - Iyy)
 
     return ellip, position_angle #semi_major, semi_minor
@@ -513,16 +514,8 @@ def cartesian_to_cylindrical(x, y, z, vx, vy, vz):
     Returns:
         R, phi, z, vR, vphi, vz
         - phi: azimuthal angle in xy-plane [-pi, pi]
-    """
-    x = np.asarray(x)
-    y = np.asarray(y)
-    z = np.asarray(z)
-    vx = np.asarray(vx)
-    vy = np.asarray(vy)
-    vz = np.asarray(vz)
-    
-    R = np.sqrt(x**2 + y**2)
-    R = np.where(R==0, 1e-6, 0)
+    """    
+    R = np.sqrt(x**2 + y**2)    
     phi = np.arctan2(y, x)
     
     vR = (x*vx + y*vy) / R
@@ -543,3 +536,394 @@ def sph_to_cart(theta, phi):
     return np.array([x, y, z])
 
 
+def rotation_matrix_spherical(theta, phi):
+    """
+    Rotation that points the +z-axis toward spherical direction (theta, phi).
+    theta = polar angle from +z (0..pi)
+    phi   = azimuth angle in xy-plane (-pi..pi)
+    """
+
+    ct = np.cos(theta)
+    st = np.sin(theta)
+    cp = np.cos(phi)
+    sp = np.sin(phi)
+
+    R = np.array([
+        [ cp*ct,  -sp,   cp*st ],
+        [ sp*ct,   cp,   sp*st ],
+        [  -st ,    0,     ct  ]
+    ])
+    return R
+
+
+def rotate_data(x, y, z, vx, vy, vz, theta, phi):
+    R = rotation_matrix_spherical(theta, phi)
+
+    pos = np.vstack([x, y, z])          # shape (3, N)
+    vel = np.vstack([vx, vy, vz])
+
+    pos_rot = R @ pos
+    vel_rot = R @ vel
+
+    return (*pos_rot, *vel_rot)
+
+def construct_rotation_matrix(Jhat, zhat = np.array([0.0, 0.0, 1.0]), eps = 1e-9):
+    v = np.cross(Jhat, zhat)
+    c = np.dot(Jhat, zhat)
+    s = np.linalg.norm(v)
+
+    # already aligned
+    if s < eps and c > 0:
+        return np.eye(3)
+
+    # anti-aligned: rotate pi around any perpendicular axis
+    if s < eps and c < 0:
+        return np.array([[ 1,  0,  0],
+                         [ 0, -1,  0],
+                         [ 0,  0, -1]])
+
+    vx = np.array([[    0, -v[2],  v[1]],
+                   [ v[2],     0, -v[0]],
+                   [-v[1],  v[0],     0]])
+
+    R = np.eye(3) + vx + vx @ vx * ((1 - c) / s**2)
+    return R.T
+
+
+
+def get_pa(vec, plane='xy'):
+    """
+    Compute polar (theta) and azimuthal (phi) angles of eigenvectors projected
+    onto a specified Cartesian plane.
+
+    Parameters
+    ----------
+    vec : ndarray
+        Eigenvector array, shape (N, 3, 3) or (3, 3) or (3,)
+    plane : str
+        Projection plane: 'xy', 'xz', or 'yz'
+
+    Returns
+    -------
+    theta : ndarray
+        Inclination angle (deg) relative to the axis perpendicular to the plane
+    phi : ndarray
+        Azimuthal position angle (deg) within the specified plane
+    """
+    # Identify which axes correspond to the projection plane
+    plane = plane.lower()
+    if plane == 'xy':
+        i1, i2, iperp = 0, 1, 2  # z is perpendicular
+    elif plane == 'xz':
+        i1, i2, iperp = 0, 2, 1  # y is perpendicular
+    elif plane == 'yz':
+        i1, i2, iperp = 1, 2, 0  # x is perpendicular
+    else:
+        raise ValueError("plane must be one of 'xy', 'xz', or 'yz'")
+
+    # Handle array shape variations
+    if vec.ndim == 3:
+        x1, x2, xp = vec[:, i1, :], vec[:, i2, :], vec[:, iperp, :]
+    elif vec.ndim == 2:
+        x1, x2, xp = vec[i1, :], vec[i2, :], vec[iperp, :]
+    elif vec.ndim == 1:
+        x1, x2, xp = vec[i1], vec[i2], vec[iperp]
+    else:
+        raise ValueError("vec must have ndim of 1, 2, or 3")
+
+    # Compute inclination and azimuth
+    theta = np.degrees(np.arccos(xp))  # angle to perpendicular axis
+    #theta    = np.minimum(theta, 180 - theta)
+    phi   = np.degrees(np.arctan2(x2, x1)) % 180       # azimuth in plane
+    phi   = np.unwrap(np.radians(phi), axis=0)
+    phi   = np.degrees(phi)
+    #phi    = np.minimum(phi, 180 - phi)
+    return theta, phi
+
+
+def shared_colorbar(fig, mappable, ax_list, width=0.03, pad=0.01, label=None):
+    """
+    Create a custom vertical colorbar centered between multiple axes.
+    
+    Parameters:
+        fig      : matplotlib Figure
+        mappable : the result of imshow/pcolormesh/etc.
+        ax_list  : list of axes the colorbar spans (e.g. [ax_top, ax_bottom])
+        width    : width of colorbar in figure fraction (default 0.02)
+        pad      : horizontal offset to the right of the rightmost axis
+        label    : label for the colorbar
+    """
+    # Get positions of all axes
+    bboxes = [ax.get_position() for ax in ax_list]
+    x1 = max(b.x1 for b in bboxes)  # rightmost edge
+    y0 = min(b.y0 for b in bboxes)  # bottom of lowest axis
+    y1 = max(b.y1 for b in bboxes)  # top of highest axis
+
+    # Create new axes for colorbar, placed to the right with some padding
+    cax = fig.add_axes([x1 + pad, y0, width, y1 - y0])  # [left, bottom, width, height]
+
+    # Add colorbar
+    cbar = fig.colorbar(mappable, cax=cax)
+    if label:
+        cbar.set_label(label)
+    return cbar
+
+
+def global_m2_amplitude(R, phi, z, masses=None, R_max=None, R_min=0.0):
+    """
+    Compute global m=2 Fourier amplitude and phase in cylindrical coordinates.
+    
+    Parameters
+    ----------
+    pos : (N, 3) array
+        Cartesian positions in the "bar plane" frame.
+    masses : (N,) array or None
+        Particle masses. If None, equal mass.
+    R_max : float or None
+        Maximum cylindrical radius to include. If None, use all.
+    R_min : float
+        Minimum cylindrical radius to include.
+    
+    Returns
+    -------
+    A2 : float
+        Normalized m=2 amplitude.
+    phi_bar : float
+        Bar phase (orientation) in radians, in [0, 2*pi).
+    complex_M2 : complex
+        Raw complex m=2 moment sum_j m_j e^{i 2 phi_j}.
+    """
+    
+    if masses is None:
+        w = np.ones(len(R))
+    else:
+        w = np.asarray(masses)
+    
+    mask = np.ones(len(R), dtype=bool)
+    if R_max is not None:
+        mask &= (R <= R_max)
+    if R_min is not None:
+        mask &= (R >= R_min)
+    
+    Rm = R[mask]
+    phim = phi[mask]
+    wm = w[mask]
+    
+    if len(Rm) == 0:
+        return np.nan, np.nan, 0.0 + 0.0j
+    
+    M2 = np.sum(wm * np.exp(2j * phim))
+    M0 = np.sum(wm)
+    A2 = np.abs(M2) / M0
+    phi_bar = 0.5 * np.angle(M2)
+    phi_bar = np.mod(phi_bar, 2.0 * np.pi)
+    
+    return A2, phi_bar, M2
+
+
+def radial_m2_profile(R, phi, z, masses=None, R_bins=None):
+    """
+    Compute m=2 amplitude and phase in radial bins.
+    
+    Parameters
+    ----------
+    pos : (N, 3) array
+        Cartesian positions.
+    masses : (N,) array or None
+        Particle masses.
+    R_bins : (Nbins+1,) array or None
+        Edges of cylindrical radial bins. If None, choose automatically.
+    
+    Returns
+    -------
+    R_mid : (Nbins,) array
+        Bin centers in R.
+    A2_R : (Nbins,) array
+        m=2 amplitude in each bin.
+    phi_bar_R : (Nbins,) array
+        Bar phase in each bin.
+    counts : (Nbins,) array
+        Number of particles per bin.
+    """    
+    N = len(R)
+    if masses is None:
+        w = np.ones(N)
+    else:
+        w = np.asarray(masses)
+
+    if R_bins is None:
+        R_min = 0.0
+        R_max = np.percentile(R, 99.0)  # ignore outliers
+        R_bins = np.linspace(R_min, R_max, 20)
+    
+    R_mid = 0.5 * (R_bins[1:] + R_bins[:-1])
+    A2_R = np.zeros_like(R_mid)
+    phi_bar_R = np.zeros_like(R_mid)
+    counts = np.zeros_like(R_mid, dtype=int)
+    
+    for i in range(len(R_mid)):
+        mask = (R >= R_bins[i]) & (R < R_bins[i+1])
+        counts[i] = np.sum(mask)
+        if counts[i] < 10:  # require minimum particles
+            A2_R[i] = np.nan
+            phi_bar_R[i] = np.nan
+            continue
+        wm = w[mask]
+        phim = phi[mask]
+        M2 = np.sum(wm * np.exp(2j * phim))
+        M0 = np.sum(wm)
+        A2_R[i] = np.abs(M2) / M0
+        phi_bar_R[i] = 0.5 * np.mod(np.angle(M2), 2.0 * np.pi)
+    
+    return R_mid, A2_R, phi_bar_R, counts
+
+
+def radial_fourier_profile(
+    R,
+    phi,
+    masses=None,
+    R_bins=None,
+    m_modes=(0, 1, 2, 3, 4),
+    min_count=10
+):
+    N = len(R)
+
+    if masses is None:
+        w = np.ones(N)
+    else:
+        w = np.asarray(masses)
+
+    if R_bins is None:
+        R_min = 0.0
+        R_max = np.percentile(R, 99.0)
+        R_bins = np.linspace(R_min, R_max, 20)
+
+    R_mid = 0.5 * (R_bins[1:] + R_bins[:-1])
+    nbins = len(R_mid)
+
+    counts = np.zeros(nbins, dtype=int)
+
+    # Output containers
+    A_m = {m: np.full(nbins, np.nan) for m in m_modes}
+    phi_m = {m: np.full(nbins, np.nan) for m in m_modes if m > 0}
+
+    for i in range(nbins):
+        mask = (R >= R_bins[i]) & (R < R_bins[i+1])
+        counts[i] = np.sum(mask)
+
+        if counts[i] < min_count:
+            continue
+
+        wm = w[mask]
+        phim = phi[mask]
+
+        # m = 0 (total mass)
+        M0 = np.sum(wm)
+        A_m[0][i] = 1.0   # by definition
+
+        for m in m_modes:
+            if m == 0:
+                continue
+
+            Mm = np.sum(wm * np.exp(1j * m * phim))
+            A_m[m][i] = np.abs(Mm) / M0
+            phi_m[m][i] = (np.angle(Mm) / m) % (2.0 * np.pi)
+
+    return R_mid, A_m, phi_m, counts
+
+
+def animate_pngs(image_paths,
+                 interval=200,
+                 loop=True,
+                 repeat_delay=1000,
+                 figsize=None,
+                 cmap=None,
+                 save_path=None,
+                 fps=10,
+                 dpi=100):
+    """
+    Create a matplotlib animation from a list of PNG image file paths.
+
+    Parameters
+    ----------
+    image_paths : list[str]
+        Ordered list of paths to PNG images.
+    interval : int
+        Delay between frames in milliseconds for display.
+    loop : bool
+        If True the animation will repeat when displayed in notebooks.
+    repeat_delay : int
+        Delay before repeating in milliseconds.
+    figsize : tuple or None
+        Figure size in inches (width, height). If None, derived from first image.
+    cmap : str or None
+        Colormap for grayscale images (passed to imshow).
+    save_path : str or None
+        If provided, save animation to this path. Extension ".gif" recommended.
+    fps : int
+        Frames per second when saving (used if save_path provided).
+    dpi : int
+        DPI for saved animation.
+
+    Returns
+    -------
+    fig, anim
+        Matplotlib Figure and FuncAnimation objects. If save_path is provided,
+        the file is also written to disk.
+    """
+    if not image_paths:
+        raise ValueError("image_paths must contain at least one path")
+
+    # read images (PIL ensures consistent RGBA / RGB)
+    imgs = []
+    for p in image_paths:
+        if not os.path.exists(p):
+            raise FileNotFoundError(f"Image not found: {p}")
+        im = Image.open(p).convert("RGBA")
+        imgs.append(np.asarray(im))
+
+    # determine figure size
+    h, w = imgs[0].shape[:2]
+    if figsize is None:
+        # convert pixels to inches assuming dpi
+        figsize = (w / dpi, h / dpi)
+
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.axis('off')
+
+    # initial display (use first image)
+    imshow_obj = ax.imshow(imgs[0], cmap=cmap, origin='upper', interpolation='nearest')
+
+    def _update(frame):
+        imshow_obj.set_data(imgs[frame])
+        return (imshow_obj,)
+
+    anim = FuncAnimation(
+        fig,
+        _update,
+        frames=len(imgs),
+        interval=interval,
+        blit=True,
+        repeat=bool(loop),
+        repeat_delay=repeat_delay
+    )
+
+    # optionally save
+    if save_path is not None:
+        save_dir = os.path.dirname(save_path)
+        if save_dir and not os.path.exists(save_dir):
+            os.makedirs(save_dir, exist_ok=True)
+
+        ext = os.path.splitext(save_path)[1].lower()
+        if ext == '.gif':
+            writer = PillowWriter(fps=fps)
+            anim.save(save_path, writer=writer, dpi=dpi)
+        else:
+            # attempt to use PillowWriter for other extensions (e.g., .mp4 may need ffmpeg)
+            try:
+                writer = PillowWriter(fps=fps)
+                anim.save(save_path, writer=writer, dpi=dpi)
+            except Exception as e:
+                raise RuntimeError(f"Could not save animation to {save_path}: {e}")
+
+    return fig, anim

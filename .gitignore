@@ -3,3 +3,13 @@ output.txt
 logs/
 job.slurm
 Remnants/
+get_remnants.py
+get_sim_props.py
+get_sim_props_3GCs.py
+get_bar_evolution.py
+analyse_bar.py
+make_bar_analysis.py
+clean-and-zip.slurm
+clean_unfinished.sh
+move_remnants.sh
+analyse.ipynb

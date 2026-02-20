@@ -3,6 +3,7 @@
 # Installation
 
 python -m venv path/to/your/venv
+
 source path/to/your/venv/bin/activate
 
 git clone git@github.com:arnmarklund/Cremant.git

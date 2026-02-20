@@ -120,16 +120,19 @@ all_files = [f for f in all_files if all(pat not in f for pat in EXCLUDE)]
 all_files.sort(key=lambda f: int(re.sub('\D', '', f))) #sort all the file single by increasing snapshot number
 
 done_files = glob.glob(os.path.join(OUTP,'mags*'))
+print(done_files, all_files)
 
-def extract_snapshot_num(filename):
-    m = re.search(r'(\d+)$', filename)
-    return int(m.group(1)) if m else None
+if len(done_files): 
+    def extract_snapshot_num(filename):
+        m = re.search(r'(\d+)$', filename)
+        return int(m.group(1)) if m else None
 
-snaps1 = {extract_snapshot_num(f):f for f in all_files}
-snaps2 = {extract_snapshot_num(f):f for f in done_files}
-
-files = [path for num,path in snaps1.items() if num not in snaps2]
-
+    snaps1 = {extract_snapshot_num(f):f for f in all_files}
+    snaps2 = {extract_snapshot_num(f):f for f in done_files}
+    print(snaps1, snaps2)
+    files = [path for num,path in snaps1.items() if num not in snaps2]
+else:
+    files = all_files
 os.makedirs(OUTP, exist_ok=True)
 
 
@@ -148,12 +151,14 @@ else:
 number_snapshots=len(files)
 loop_range = range(number_snapshots)
 
+print(f'Computing magnitudes for {number_snapshots} snapshots')
+print(f'Using simulation: {SIMULATION} of type {SIMTYPE}')
 
 if __name__ == '__main__':
     if RUN_PARALLEL:
 
         num_processes = os.cpu_count() if SIMTYPE != 'LIMEPY' else 4
-        print(num_processes, ' cpus')
+        print('Working on ', num_processes, ' cpus')
         with concurrent.futures.ProcessPoolExecutor(max_workers=num_processes) as executor:
             
             futures = [executor.submit(compute_mags,index,files) for index in loop_range]

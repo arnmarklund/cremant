@@ -7,8 +7,6 @@ from astropy.convolution import convolve_fft #change to scipy?
 from scipy.ndimage import gaussian_filter, fourier_shift, zoom
 from numpy.fft import fft2, ifft2
 
-from numba import njit, prange
-
 from .constants import *
 from .functions import get_ellipticity
 
@@ -34,17 +32,31 @@ class Mock:
             **kwargs
             ):
         """
-    
+        inputs:
+        data                :   datafile/snapshot of a simulation
+        mags                :   datafile with corresponding magnitudes
+        pix_scale           :   pixelscale
+        fov                 :   Field of view
+        fov_y               :   Number of pixels along y if different to x, default: None,
+        X_C                 :   Offset from center of image to place the cluster in x, default: 0
+        Y_C                 :   Offset from center of image to place the cluster in y, default: 0
+        rotation_angle_3d   :   Rotate the cluster in 3D cartesian coordinates [deg], default: 0
+        versor              :   Axis around which the cluster is rotated by rotation_angle_3d, default: (1,0,0)
+        rotation_angle_2d   :   Rotate the projected cluster in the image [deg], default: 0
+        distance            :   Distance at which to place the cluster [kpc], default: 1
+        output_folder       :   Path to the outputfolder where the mock images will be saved
+        phometric_filter    :   Tuple of the photometric passbands to consider for the mock image generator
+
         kwargs:
         stellar_index   :   column index of stellar id in data
         mass_index      :   column index of stellar mass in data
-        pos_index       :   column index of x,y,z in data
-        vel_index       :   column index of vx,vy,vz in data
+        pos_index       :   column indices of x,y,z in data
+        vel_index       :   column indices of vx,vy,vz in data
         radius_index    :   column index of stellar type in data
         type_index      :   column index of stellar type in data
         """
         #TODO: take as input only the paths to data and mags? Need to work out how to specify the indices?
-        # accept as kwargs the mass_index etc. and if not present then default to Paolo's nbody6++gpu?
+        # accept as kwargs the mass_index etc. and if not present then default to Paolo's nbody6++gpu outputs?
 
         self.filters    = photometric_filter
         self.data       = data
@@ -161,7 +173,6 @@ class Mock:
         y_rot += self.Y_C
 
         #Compute ellipticity within a radius set by the closest edge
-
         max_rad = min(
             self.X_C - (-self.fov_x/2)  , #x_left
             (self.fov_x/2) - self.X_C   , #x_right
@@ -200,6 +211,13 @@ class Mock:
         return i_pix, j_pix, mags, data
 
     def create_mock(self):
+        """
+        Main function for generating the mock images, and the computationally cheapest.
+
+        Variations of this function exist in create_true_mock and create_upsampled_mock,
+        and can be combined with the self.convolve(...) function to generate mock images.
+        
+        """
 
         i_pix, j_pix, mags, data = self.project_to_grid(True)
         
@@ -245,7 +263,7 @@ class Mock:
             iterate = self.filters
         else:
             iterate = filters
-        for i,f in enumerate(iterate):
+        for f in iterate:
             file = os.path.join(path, f'PSF_{f}{dtype}')
             if dtype == '.dat':
                 psf_data = np.loadtxt(file)
@@ -260,7 +278,7 @@ class Mock:
     def convolve(self, images, psfs, sigma = None):
                 
         mock_images = {}
-        for i,f in enumerate(self.filters):
+        for f in self.filters:
             mock_images[f] = convolve_fft(images[f], psfs[f])
         
         #mock_images['mass'] = convolve_fft(images['mass'], psfs['F475W'])
@@ -274,13 +292,13 @@ class Mock:
             mock_images['mass'] = gaussian_filter(images['mass'], kernel)
         return mock_images
 
-    def get_remnants(self):
+    def get_remnants(self, BHid = 14, NSid = 13, WDid = [10,11,12]):
 
         st_types = self.data[:,self.stellar_type]
 
-        BHs = self.data[st_types == 14]
-        NSs = self.data[st_types == 13]
-        WDs = self.data[np.isin(st_types, [10,11,12])]
+        BHs = self.data[st_types == BHid]
+        NSs = self.data[st_types == NSid]
+        WDs = self.data[np.isin(st_types, WDid)]
 
         self.NBHs = len(BHs)
         self.MBHs = np.sum(BHs[:,self.stellar_mass])
@@ -292,10 +310,10 @@ class Mock:
         self.MWDs = np.sum(WDs[:,self.stellar_mass])
 
 
-    def create_true_mock(self, psfs, sol_mags = sol_mags):
+    def create_true_mock(self, psfs, sol_mags = sol_mags): #WARNING: DOES NOT WORK, GIVES NANS! DO NOT USE
+        "Allows for sub-pixel variation of the PSFs, e.g. each star is convolved individually"
 
-        i_pix, j_pix, mags, data = self.project_to_grid(False)
-        print(i_pix[:10], j_pix[:10])
+        i_pix, j_pix, mags, data = self.project_to_grid(False)        
         images = {}
                 
         for f in self.filters:        
@@ -333,16 +351,20 @@ class Mock:
         
         return images
 
-    def create_upsampled_mock(self, psfs, zx, sigma = 0, sol_mags = sol_mags):
-        "zx: binary refinement factor e.g. 2^zx -- since psf always uneven"
+    def create_upsampled_mock(self, psfs, zx, sigma = 0, sol_mags = sol_mags): 
+        """
+        Computationally cheaper than create_true_mock, still expensive
+
+        zx: binary refinement factor e.g. 2^zx -- since psf always uneven
+        
+        """        
         assert zx < 5 #Maximum allowed for memory and kernel reasons
 
         factor = 2**zx + 1 #psf needs to be uneven
 
         print(f'Upsampling each pixel into {factor}x{factor} new pixels')
         
-        i_pix, j_pix, mags, data = self.project_to_grid(False)
-        print(i_pix[:10], j_pix[:10])
+        i_pix, j_pix, mags, data = self.project_to_grid(False)        
         images = {}
 
         upsampled_psf = {}
@@ -353,7 +375,6 @@ class Mock:
                 1e-9,
                 np.power(10, (0.4 * (sol_mags[f] - mags[f])))
             )
-
 
             #Upsampled approach
             img, _, _ = np.histogram2d(
@@ -394,13 +415,12 @@ class Mock:
         for f in self.filters:
             mock_images[f] = mock_images[f].reshape(self.ny, factor, self.nx, factor).sum(axis=(1, 3))
 
-
         return mock_images
 
 
-def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets):
+def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets, skiprow):
     """
-    path: path to file
+    path: path to files
     n_stars: number of stars per row
     shared_pos_slice: slice for positions
     shared_vel_slice: slice for velocities
@@ -408,7 +428,7 @@ def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_c
     block_offsets: list of absolute offsets for each star's block
     """
 
-    data = np.loadtxt(path)
+    data = np.loadtxt(path, skiprows=skiprow)
 
     all_star_blocks = []
     for i in range(n_stars):
@@ -435,21 +455,20 @@ def looper(image, i_pix, j_pix, flux, psf):
     image_shape = image.shape
     psf_shape = psf.shape
     psf_center = (psf_shape[0] // 2, psf_shape[1] // 2)    
-    print('psf nan?', np.isnan(psf).any())
-    print('psf max', np.max(psf))
-    print('psf sum', np.sum(psf))
+    if np.isnan(psf).any():        
+        raise ValueError('NaN detected in psf')
 
     counter = 0
     for i,j,F in zip(i_pix, j_pix, flux):
         
         if F == 1e-9: #Stellar remnant
-            print("Stellar remnant! Skipping?")
+            print("Stellar remnant! Skipping")
             continue
         elif np.isnan(F):
-            print("Flux is nan! Skipping?")
+            print("Flux is nan! Skipping")
             continue
         elif F < 0:
-            print("Flux is negative! Skipping?")
+            print("Flux is negative! Skipping")
             continue            
 
         # Calculate integer and fractional offsets
@@ -512,7 +531,3 @@ def looper(image, i_pix, j_pix, flux, psf):
 
     print(counter, len(i_pix))
     return image
-
-
-#TODO: Make the sub pixel function a lot faster...
-#TODO: Make a few mock images like this and then try how piDOC behaves!

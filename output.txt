@@ -1,5 +1,0 @@
- Setup the spectra libraries, please wait, it will take a while..
-
- Magnitude calculation ended
- Total number of star input:       134808
- Total number of star calculated:       131978
