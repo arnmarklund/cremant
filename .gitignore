@@ -13,3 +13,5 @@ clean-and-zip.slurm
 clean_unfinished.sh
 move_remnants.sh
 analyse.ipynb
+filters.txt
+modules/input.py
