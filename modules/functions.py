@@ -1,6 +1,13 @@
 import os
 import numpy as np
 from scipy.optimize import curve_fit
+from scipy.ndimage import zoom
+from scipy.signal import fftconvolve
+
+from astropy.io import fits as _fits
+from pathlib import Path
+
+
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -146,6 +153,73 @@ def get_triaxiality(x, y, z, x_c=0., y_c=0., z_c=0., m=1.0, R_min = 0, R_max=np.
     return (b_a, c_a), T, eigvecs
 
 
+def read_psf_meta(source, oversamp=None):
+    """
+    Extract pixel-scale and oversampling metadata from a PSF FITS HDU or header.
+
+    Works with STPSF-generated files (JWST/HST) and custom PSFs (e.g. Euclid ERO)
+    that store PIXELSCL but lack a DET_SAMP keyword.
+
+    Parameters
+    ----------
+    source : fits.HDUList | fits.Header | str | Path
+        Open HDUList, a single Header, or a path to a FITS file.
+        When an HDUList or path is given, extension 0 is used.
+    oversamp : int, optional
+        Oversampling factor relative to the native detector pixel scale.
+        If provided, overrides any DET_SAMP / OVERSAMP keyword in the header.
+        Required for PSFs that do not carry this keyword (e.g. Euclid ERO).
+
+    Returns
+    -------
+    dict with keys
+        pixelscl     : float       – oversampled pixel scale [arcsec/pix]
+        oversamp     : int | None  – oversampling factor (None if unknown)
+        det_pixelscl : float | None – native detector pixel scale [arcsec/pix]
+        fov_arcsec   : float       – full field-of-view [arcsec] (NaN if absent)
+        filter       : str         – filter name (empty string if absent)
+        instrume     : str         – instrument name (empty string if absent)
+    """
+
+
+    if isinstance(source, (str, Path)):
+        with _fits.open(source) as hdul:
+            hdr = hdul[0].header
+    elif isinstance(source, _fits.HDUList):
+        hdr = source[0].header
+    else:
+        hdr = source  # assume it's already a Header
+
+    # Pixel scale of the PSF array itself
+    if 'PIXELSCL' in hdr:
+        pixelscl = float(hdr['PIXELSCL'])
+    else:
+        # Fall back to WCS CD matrix (degrees → arcsec)
+        cd = abs(hdr.get('CD1_1', hdr.get('CDELT1', np.nan)))
+        pixelscl = cd * 3600.0
+
+    # Oversampling factor: explicit argument > header keyword > unknown
+    if oversamp is not None:
+        oversamp_val = int(oversamp)
+    elif 'DET_SAMP' in hdr:
+        oversamp_val = int(hdr['DET_SAMP'])
+    elif 'OVERSAMP' in hdr:
+        oversamp_val = int(hdr['OVERSAMP'])
+    else:
+        oversamp_val = None  # not known from header alone
+
+    det_pixelscl = pixelscl * oversamp_val if oversamp_val is not None else None
+
+    return {
+        'pixelscl':     pixelscl,
+        'oversamp':     oversamp_val,
+        'det_pixelscl': det_pixelscl,
+        'fov_arcsec':   float(hdr.get('FOV', np.nan)),
+        'filter':       hdr.get('FILTER', '').strip(),
+        'instrume':     hdr.get('INSTRUME', '').strip(),
+    }
+
+
 def get_radial_profile(img, x_c : int = 0, y_c : int = 0, axis = (0,1)):
 
     H = img.shape[1] 
@@ -217,7 +291,7 @@ def get_rotation_axis(positions, velocities, masses=None, center_pos=None, cente
     L = per_L.sum(axis=0)                  # total angular momentum vector
     L_mag = np.linalg.norm(L)
     if L_mag == 0:
-        raise ValueError("Total angular momentum is zero.")
+        print("WARNING: Total angular momentum is zero.")
 
     # projected position angle in xy-plane: arctan2(Ly, Lx)
     pa_rad = np.arctan2(L[1], L[0])   # radians in (-pi, pi]
@@ -225,7 +299,7 @@ def get_rotation_axis(positions, velocities, masses=None, center_pos=None, cente
 
     # polar/inclination angle measured from +z axis
     # note: v_z = cos(theta) if unit vector
-    theta_rad = np.arccos(np.clip(L[2] / L_mag, -1.0, 1.0))
+    theta_rad = np.arccos(np.clip(L[2] / L_mag, -1.0, 1.0)) if L_mag else np.nan
     theta_deg = np.degrees(theta_rad)
 
     return L, L_mag, pa_deg, theta_deg
