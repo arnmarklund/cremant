@@ -2,14 +2,13 @@ import os
 
 import numpy as np
 import astropy.units as u
-
+from astropy.io import fits
 from astropy.convolution import convolve_fft #change to scipy?
 from scipy.ndimage import gaussian_filter, fourier_shift, zoom
 from numpy.fft import fft2, ifft2
 
 from .constants import *
-from .functions import get_ellipticity
-
+from .functions import get_ellipticity, read_psf_meta
 
 #TODO: Make the rotation take the data as inputs so we can do multiple versions directly! Instead of using self.data
 
@@ -270,8 +269,9 @@ class Mock:
         
         return images
 
-    def get_psfs(self, path, filters = None, dtype = '.dat'):
+    def get_psfs(self, path, filters = None, dtype = '.dat', oversamp = None):
         psfs = {}
+        meta = {} if dtype == '.fits' else None
         if filters is None:
             iterate = self.filters
         else:
@@ -284,6 +284,10 @@ class Mock:
                 psfs[f] = psf_data[:,-1].reshape((Npsf, Npsf))
             elif dtype == '.npy':                
                 psfs[f] = np.load(file)
+            elif dtype == '.fits':
+                with fits.open() as hdul:
+                    psfs[f] = hdul[0].data
+                    meta[f] = read_psf_meta(hdul, oversamp)
             else:
                 raise ValueError('file format currently not supported')
         return psfs
@@ -364,22 +368,20 @@ class Mock:
         
         return images
 
-    def create_upsampled_mock(self, psfs, zx, sigma = 0, sol_mags = sol_mags): 
+
+    def create_upsampled_mock(self, psfs, factor : int, sigma = 0, sol_mags = sol_mags, upsample_psf = True): 
         """
         Computationally cheaper than create_true_mock, still expensive
 
         zx: binary refinement factor e.g. 2^zx -- since psf always uneven
         
-        """        
-        assert zx < 5 #Maximum allowed for memory and kernel reasons
-
-        factor = 2**zx + 1 #psf needs to be uneven
-
+        """                        
+        factor = int(factor)
         print(f'Upsampling each pixel into {factor}x{factor} new pixels')
         
         i_pix, j_pix, mags, data = self.project_to_grid(False)        
-        images = {}
 
+        images = {}
         upsampled_psf = {}
 
         for f in self.filters:        
@@ -399,10 +401,13 @@ class Mock:
 
             #Do the same for the PSF
             psf = psfs[f]
-            #psf_hi = zoom(psf, zx, order=3)
-            #psf_hi /= psf_hi.sum()  # normalize
-            psf_hi = np.repeat(np.repeat(psf, factor, axis=0), factor, axis=1) / (factor * factor)
-            upsampled_psf[f] = psf_hi
+            if upsample_psf:
+                #psf_hi = zoom(psf, zx, order=3)
+                #psf_hi /= psf_hi.sum()  # normalize
+                psf_hi = np.repeat(np.repeat(psf, factor, axis=0), factor, axis=1) / (factor * factor)
+                upsampled_psf[f] = psf_hi
+            else:
+                upsampled_psf[f] = psf
 
             images[f] = img
 
