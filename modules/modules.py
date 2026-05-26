@@ -76,38 +76,17 @@ class Mock:
         self.distance           = distance * 1000. #kpc --> pc
         self.output_folder      = output_folder
 
-        self.compute_grid()
+        if kwargs.get('compute_grid', True):
+            self.compute_grid()
 
-        passed_kwargs = list(kwargs.keys())     #Defaults to nbody
-        if 'stellar_index' in passed_kwargs:
-            self.stellar_id = kwargs['stellar_index']
-        else:
-            self.stellar_id = 0
         
-        if 'mass_index' in passed_kwargs:
-            self.stellar_mass = kwargs['mass_index']
-        else:
-            self.stellar_mass = 1
-
-        if 'pos_index' in passed_kwargs:
-            self.xyz = kwargs['pos_index']
-        else:
-            self.xyz = [2,3,4]
-
-        if 'vel_index' in passed_kwargs:
-            self.vxyz = kwargs['vel_index']
-        else:
-            self.vxyz = [5,6,7]
-
-        if 'radius_index' in passed_kwargs:
-            self.radius = kwargs['radius_index']
-        else:
-            self.radius = 8
-
-        if 'type_index' in passed_kwargs:
-            self.stellar_type = kwargs['type_index']
-        else:
-            self.stellar_type = 9
+        
+        self.stellar_id     = kwargs.get('stellar_index', 0)        
+        self.stellar_mass   = kwargs.get('mass_index', 1)        
+        self.xyz            = kwargs.get('pos_index', [2,3,4])
+        self.vxyz           = kwargs.get('pos_index', [5,6,7])
+        self.radius         = kwargs.get('radius_index', 8)
+        self.stellar_type   = kwargs.get('type_index', 9)
 
         # Ensure output folder exists
         os.makedirs(self.output_folder, exist_ok=True)
@@ -402,8 +381,6 @@ class Mock:
             #Do the same for the PSF
             psf = psfs[f]
             if upsample_psf:
-                #psf_hi = zoom(psf, zx, order=3)
-                #psf_hi /= psf_hi.sum()  # normalize
                 psf_hi = np.repeat(np.repeat(psf, factor, axis=0), factor, axis=1) / (factor * factor)
                 upsampled_psf[f] = psf_hi
             else:
