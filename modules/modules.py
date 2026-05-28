@@ -191,6 +191,12 @@ class Mock:
             self.Y_C,
             R_max=max_rad
         )
+
+        if not hasattr(self, 'pad'):
+            pad = 0
+        else:                                    
+            pad = self.pad
+
         if isinstance(self.pix_scale, dict):
 
             if to_indices:
@@ -207,12 +213,13 @@ class Mock:
 
             mags = {} ; data = {}
             for f in self.filters:
+                pad_f = pad[f] if isinstance(pad, dict) else pad
                 #Center the image
                 i_pix[f] = i_pix[f] + self.nx[f] / 2
                 j_pix[f] = j_pix[f] + self.ny[f] / 2
 
                 # Mask out-of-bounds
-                mask    = (i_pix[f] >= 0) & (i_pix[f] < self.nx[f]) & (j_pix[f] >= 0) & (j_pix[f] < self.ny[f])
+                mask    = (i_pix[f] >= -pad_f) & (i_pix[f] < self.nx[f]+pad_f) & (j_pix[f] >= -pad_f) & (j_pix[f] < self.ny[f]+pad_f)
                 i_pix[f]   = i_pix[f][mask]
                 j_pix[f]   = j_pix[f][mask]
 
@@ -235,7 +242,7 @@ class Mock:
             j_pix = j_pix + self.ny / 2      
 
             # Mask out-of-bounds
-            mask    = (i_pix >= 0) & (i_pix < self.nx) & (j_pix >= 0) & (j_pix < self.ny)
+            mask    = (i_pix >= -pad) & (i_pix < self.nx+pad) & (j_pix >= -pad) & (j_pix < self.ny+pad)
             i_pix   = i_pix[mask]
             j_pix   = j_pix[mask]
 
@@ -256,7 +263,12 @@ class Mock:
         i_pix, j_pix, mags, data = self.project_to_grid(True)
         
         images = {}
-        
+
+        if not hasattr(self, 'pad'):
+            pad = 0
+        else:                                    
+            pad = self.pad
+
         for f in self.filters:
             flux = (np.where(
                 data[:,self.stellar_type] > 12,                 #NS or BH
@@ -272,21 +284,29 @@ class Mock:
 
             img, _, _ = (np.histogram2d(
                 j_pix, i_pix,
-                bins=[self.ny, self.nx],
-                range=[[0, self.ny], [0, self.nx]],
+                bins=[self.ny+2*pad, self.nx+2*pad],
+                range=[[-pad, self.ny+pad], [-pad, self.nx+pad]],
                 weights=flux
             ) if not isinstance(self.pix_scale, dict) else 
             np.histogram2d(
                 j_pix[f], i_pix[f],
-                bins=[self.ny[f], self.nx[f]],
-                range=[[0, self.ny[f]], [0, self.nx[f]]],
+                bins=[self.ny[f]+2*pad[f], self.nx[f]+2*pad[f]],
+                range=[[-pad[f], self.ny[f]+pad[f]], [-pad[f], self.nx[f]+pad[f]]],
                 weights=flux
             )
             )
 
+            img = self.apply_smoothing(
+                img, 
+                i_pix if not isinstance(i_pix, dict) else i_pix[f], 
+                j_pix if not isinstance(j_pix, dict) else j_pix[f],
+                limit = 2
+                )
+
+
             images[f] = img
 
-        # Mass map
+        # Mass map (no padding needed)
         mass_map, _, _ = (np.histogram2d(
             j_pix, i_pix,
             bins=[self.ny, self.nx],
@@ -303,7 +323,7 @@ class Mock:
 
         images['mass'] = mass_map
 
-        # Number map
+        # Number map (no padding needed)
         nums_map, _, _ = (np.histogram2d(
             j_pix, i_pix,
             bins=[self.ny, self.nx],
@@ -314,105 +334,6 @@ class Mock:
             bins=[self.ny[self.filters[0]], self.nx[self.filters[0]]],
             range=[[0, self.ny[self.filters[0]]], [0, self.nx[self.filters[0]]]]
         )
-        )
-        images['nums'] = nums_map
-        
-        return images
-
-    def get_psfs(self, path, filters = None, dtype = '.dat', oversamp = None):
-        psfs = {}
-        meta = {} if dtype == '.fits' else None
-        if filters is None:
-            iterate = self.filters
-        else:
-            iterate = filters
-        for f in iterate:
-            file = os.path.join(path, f'PSF_{f}{dtype}')
-            if dtype == '.dat':
-                psf_data = np.loadtxt(file)
-                Npsf = int(np.sqrt(psf_data.shape[0]))    
-                psfs[f] = psf_data[:,-1].reshape((Npsf, Npsf))
-            elif dtype == '.npy':                
-                psfs[f] = np.load(file)
-            elif dtype == '.fits':
-                with fits.open(file) as hdul:
-                    psfs[f] = hdul[0].data
-                    meta[f] = read_psf_meta(hdul, oversamp)
-            else:
-                raise ValueError('file format currently not supported')
-        return psfs, meta
-
-    def convolve(self, images, psfs, sigma = None):
-        
-        mock_images = {}
-        for f in self.filters:
-            mock_images[f] = convolve_fft(images[f], psfs[f])
-        
-        #mock_images['mass'] = convolve_fft(images['mass'], psfs['F475W'])
-        if sigma is None:
-            mock_images['mass'] = images['mass']
-        else:
-            if images['mass'].ndim > 2:
-                kernel = (0, sigma, sigma)
-            else:
-                kernel = (sigma, sigma)
-            mock_images['mass'] = gaussian_filter(images['mass'], kernel)
-        return mock_images
-
-    def get_remnants(self, BHid = 14, NSid = 13, WDid = [10,11,12]):
-
-        st_types = self.data[:,self.stellar_type]
-
-        BHs = self.data[st_types == BHid]
-        NSs = self.data[st_types == NSid]
-        WDs = self.data[np.isin(st_types, WDid)]
-
-        self.NBHs = len(BHs)
-        self.MBHs = np.sum(BHs[:,self.stellar_mass])
-
-        self.NNSs = len(NSs)
-        self.MNSs = np.sum(NSs[:,self.stellar_mass])
-
-        self.NWDs = len(WDs)
-        self.MWDs = np.sum(WDs[:,self.stellar_mass])
-
-
-    def create_true_mock(self, psfs, sol_mags = sol_mags): #WARNING: DOES NOT WORK, GIVES NANS! DO NOT USE
-        "Allows for sub-pixel variation of the PSFs, e.g. each star is convolved individually"
-
-        i_pix, j_pix, mags, data = self.project_to_grid(False)        
-        images = {}
-                
-        for f in self.filters:        
-
-            flux = np.where(
-                data[:,self.stellar_type] > 12,                 #NS or BH
-                1e-9,
-                np.power(10, (0.4 * (sol_mags[f] - mags[f])))
-            )
-            
-            psf = psfs[f]
-                        
-            image0 = np.zeros((self.nx, self.ny))                        
-            
-            image = looper(image0, i_pix, j_pix, flux, psf)
-                        
-            images[f] = image
-
-        # Mass map
-        mass_map, _, _ = np.histogram2d(
-            j_pix, i_pix,
-            bins=[self.ny, self.nx],
-            range=[[0, self.ny], [0, self.nx]],
-            weights=data[:,self.stellar_mass]
-        )
-        images['mass'] = mass_map
-
-        # Number map
-        nums_map, _, _ = np.histogram2d(
-            j_pix, i_pix,
-            bins=[self.ny, self.nx],
-            range=[[0, self.ny], [0, self.nx]]         
         )
         images['nums'] = nums_map
         
@@ -436,6 +357,11 @@ class Mock:
         images = {}
         upsampled_psf = {}
 
+        if not hasattr(self, 'pad'):
+            pad = 0
+        else:                                    
+            pad = self.pad
+
         for f in self.filters:        
             flux = (np.where(
                 data[:,self.stellar_type] > 12,                 #NS or BH
@@ -452,18 +378,25 @@ class Mock:
             #Upsampled approach
             img, _, _ = (np.histogram2d(
                 j_pix, i_pix,
-                bins=[self.ny, self.nx], #bins=[self.ny*factor, self.nx*factor],
-                range=[[0, self.ny], [0, self.nx]],
+                bins=[self.ny+2*pad, self.nx+2*pad],
+                range=[[-pad, self.ny+pad], [-pad, self.nx+pad]],
                 weights=flux
             ) if not isinstance(self.pix_scale, dict) else 
             np.histogram2d(
                 j_pix[f], i_pix[f],
-                bins=[self.ny[f], self.nx[f]], #bins=[self.ny[f]*factor[f], self.nx[f]*factor[f]],
-                range=[[0, self.ny[f]], [0, self.nx[f]]],
+                bins=[self.ny[f]+2*pad[f], self.nx[f]+2*pad[f]],
+                range=[[-pad[f], self.ny[f]+pad[f]], [-pad[f], self.nx[f]+pad[f]]],
                 weights=flux
             )
             )
-
+            
+            img = self.apply_smoothing(
+                img, 
+                i_pix if not isinstance(i_pix, dict) else i_pix[f], 
+                j_pix if not isinstance(j_pix, dict) else j_pix[f],
+                limit = 2*factor[f] if isinstance(self.pix_scale, dict) else 10
+                )
+            
             #Do the same for the PSF
             psf = psfs[f]
             if upsample_psf:
@@ -510,16 +443,112 @@ class Mock:
 
         print("PRE-CONVOLVING IMG:", [(f,im.shape) for f,im in images.items()])
         print("PRE-CONVOLVING PSF:", [(f,im.shape) for f,im in upsampled_psf.items()])
+        
+        
         mock_images = self.convolve(images, upsampled_psf, sigma)
 
         for f in self.filters:
             print('DOWNSAMPLING', f, self.ny/factor if not isinstance(self.pix_scale, dict) else self.ny[f]/factor[f])
+            
             mock_images[f] = (mock_images[f].reshape(self.ny//factor, factor, self.nx//factor, factor).sum(axis=(1, 3))
                               if not isinstance(self.pix_scale, dict) else 
                               mock_images[f].reshape(self.ny[f]//factor[f], factor[f], self.nx[f]//factor[f], factor[f]).sum(axis=(1, 3))
             )
 
         return mock_images
+
+
+    def convolve(self, images, psfs, sigma = None):
+        
+        mock_images = {}
+        for f in self.filters:
+            psf_f = np.clip(psfs[f], 0, None)    # zero Airy-ring troughs; re-normalised below
+            mock_images[f] = convolve_fft(images[f], psf_f, allow_huge=True, normalize_kernel=True)
+            if hasattr(self, 'pad'):
+                pad_f = self.pad[f] if isinstance(self.pad, dict) else self.pad                
+                if pad_f > 0:
+                    mock_images[f] = mock_images[f][pad_f:-pad_f, pad_f:-pad_f]
+            mock_images[f] = np.clip(mock_images[f], 0, None)  # remove residual Gibbs ringing negatives
+                
+        if sigma is None:
+            mock_images['mass'] = images['mass']
+        else:
+            if images['mass'].ndim > 2:
+                kernel = (0, sigma, sigma)
+            else:
+                kernel = (sigma, sigma)
+            mock_images['mass'] = gaussian_filter(images['mass'], kernel)
+        return mock_images
+
+
+    def get_psfs(self, path, filters = None, dtype = '.dat', oversamp = None, **kwargs):
+        
+        #dtype = path.split('.')[-1]
+        
+        psfs = {}
+        meta = {} if dtype == '.fits' else None
+        if filters is None:
+            iterate = self.filters
+        else:
+            iterate = filters
+        for f in iterate:
+            file = os.path.join(path, f'PSF_{f}{dtype}')
+            if dtype == '.dat':
+                psf_data = np.loadtxt(file)
+                Npsf = int(np.sqrt(psf_data.shape[0]))    
+                psfs[f] = psf_data[:,-1].reshape((Npsf, Npsf))
+            elif dtype == '.npy':                
+                psfs[f] = np.load(file)
+            elif dtype == '.fits':
+                with fits.open(file) as hdul:
+                    psfs[f] = hdul[kwargs.get('fits_id',0)].data
+                    meta[f] = read_psf_meta(hdul, oversamp)
+                    if np.isnan(psfs[f]).any():
+                        print(f'NaNs detected in PSF: {np.isnan(psfs[f]).sum()} out of {len(psfs[f].ravel())} pixels')
+                    elif (psfs[f] < 0).any():
+                        print(f'<0 detected in PSF: {(psfs[f] < 0).sum()} out of {len(psfs[f].ravel())} pixels')
+            else:
+                raise ValueError('file format currently not supported')
+        return psfs, meta
+
+
+    def get_padding(self, psf, pad = None):
+        if pad is None:
+            if isinstance(self.nx, dict):
+                self.pad = {f: min(self.nx[f]//2, psf[f].shape[0]//2) for f in self.filters}
+            else:            
+                self.pad = min(self.nx//2, psf[self.filters[0]].shape[0]//2)
+        else:
+            self.pad = pad
+        print('Adding padding:', self.pad)
+
+
+    def get_remnants(self, BHid = 14, NSid = 13, WDid = [10,11,12]):
+
+        st_types = self.data[:,self.stellar_type]
+
+        BHs = self.data[st_types == BHid]
+        NSs = self.data[st_types == NSid]
+        WDs = self.data[np.isin(st_types, WDid)]
+
+        self.NBHs = len(BHs)
+        self.MBHs = np.sum(BHs[:,self.stellar_mass])
+
+        self.NNSs = len(NSs)
+        self.MNSs = np.sum(NSs[:,self.stellar_mass])
+
+        self.NWDs = len(WDs)
+        self.MWDs = np.sum(WDs[:,self.stellar_mass])
+
+    def apply_smoothing(self, img, i_pix, j_pix, limit=10):
+        r = np.sqrt(i_pix**2 + j_pix**2)
+        sigma_pix = np.median(r)      # ≈ half-light radius in oversampled pixels
+        print('sigma_pix', sigma_pix)
+        if sigma_pix < limit:
+            print('Applying gaussian smoothing on mock image')
+            sigma_kernel = max(sigma_pix, 1.0)   # avoid sigma=0
+            img = gaussian_filter(img, sigma_kernel)
+        return img
 
 
 def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets, skiprow):
