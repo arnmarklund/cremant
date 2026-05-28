@@ -78,13 +78,14 @@ class Mock:
 
         if kwargs.get('compute_grid', True):
             self.compute_grid()
+            print('Auto-computing grid.')
+        else:
+            print('Auto-computing grid has been turned off.')
 
-        
-        
         self.stellar_id     = kwargs.get('stellar_index', 0)        
         self.stellar_mass   = kwargs.get('mass_index', 1)        
         self.xyz            = kwargs.get('pos_index', [2,3,4])
-        self.vxyz           = kwargs.get('pos_index', [5,6,7])
+        self.vxyz           = kwargs.get('vel_index', [5,6,7])
         self.radius         = kwargs.get('radius_index', 8)
         self.stellar_type   = kwargs.get('type_index', 9)
 
@@ -96,25 +97,37 @@ class Mock:
 
     def compute_grid(self):
         # For defining the FoV
-        self.nx = int(np.ceil(self.fov_x / self.pix_scale))
-        self.ny = int(np.ceil(self.fov_y / self.pix_scale))
+        if isinstance(self.pix_scale, dict):
+            
+            self.nx = {} ; self.ny = {}
+            self.x_grid = {} ; self.y_grid = {}
+            self.X_grid = {} ; self.Y_grid = {}
 
-        # Create 2D grid
-        self.x_grid = np.linspace(0, self.fov_x, self.nx, endpoint=False)
-        self.y_grid = np.linspace(0, self.fov_y, self.ny, endpoint=False)
-        self.X_grid, self.Y_grid = np.meshgrid(self.x_grid, self.y_grid, indexing='xy')
-    
-    def compute_grid34(self):
-        # For defining the FoV
-        self.nx = self.fov_x / self.pix_scale
-        self.ny = self.fov_y / self.pix_scale
-                
-        self.x_edges = (np.arange(self.nx + 1) - self.nx / 2.0) * self.pix_scale
-        self.y_edges = (np.arange(self.ny + 1) - self.ny / 2.0) * self.pix_scale
+            for f,pix in self.pix_scale.items():
+
+                # If oversamp is known, snap to n_det * oversamp so downsampling is exact
+                if hasattr(self, 'oversamp') and self.oversamp is not None:
+                    self.nx[f] = int(np.round(self.fov_x / self.true_pix_scale[f])) * self.oversamp[f]
+                    self.ny[f] = int(np.round(self.fov_y / self.true_pix_scale[f])) * self.oversamp[f]
+                else:
+                    self.nx[f] = int(np.round(self.fov_x / pix))
+                    self.ny[f] = int(np.round(self.fov_y / pix))
+
+                # Create 2D grid
+                self.x_grid[f] = np.linspace(0, self.fov_x, self.nx[f], endpoint=False)
+                self.y_grid[f] = np.linspace(0, self.fov_y, self.ny[f], endpoint=False)
+                self.X_grid[f], self.Y_grid[f] = np.meshgrid(self.x_grid[f], self.y_grid[f], indexing='xy')
+                print('DEBUG GRID', self.nx[f], self.X_grid[f].shape)
+
+        else:        
+            self.nx = int(np.round(self.fov_x / self.pix_scale))
+            self.ny = int(np.round(self.fov_y / self.pix_scale))
+
+            # Create 2D grid
+            self.x_grid = np.linspace(0, self.fov_x, self.nx, endpoint=False)
+            self.y_grid = np.linspace(0, self.fov_y, self.ny, endpoint=False)
+            self.X_grid, self.Y_grid = np.meshgrid(self.x_grid, self.y_grid, indexing='xy')
         
-        self.x_grid = 0.5 * (self.x_edges[:-1] + self.x_edges[1:])
-        self.y_grid = 0.5 * (self.y_edges[:-1] + self.y_edges[1:])
-        self.X_grid, self.Y_grid = np.meshgrid(self.x_grid, self.y_grid, indexing='xy')
 
     def rotate_3d(self, positions):
         """
@@ -178,26 +191,56 @@ class Mock:
             self.Y_C,
             R_max=max_rad
         )
+        if isinstance(self.pix_scale, dict):
 
-        if to_indices:
-            # Convert to pixel indices
-            i_pix = np.floor(x_rot / self.pix_scale).astype(int)
-            j_pix = np.floor(y_rot / self.pix_scale).astype(int)
+            if to_indices:
+                # Convert to pixel indices
+                i_pix = {f:np.floor(x_rot / pix_scale).astype(int) for f,pix_scale in self.pix_scale.items()}
+                j_pix = {f:np.floor(y_rot / pix_scale).astype(int) for f,pix_scale in self.pix_scale.items()}                
+            else:
+                i_pix = {f:x_rot / pix_scale for f,pix_scale in self.pix_scale.items()}
+                j_pix = {f:y_rot / pix_scale for f,pix_scale in self.pix_scale.items()}
+
+            print('DEBUG:', i_pix.keys(), j_pix.keys())
+            print('DEBUG:', type(i_pix[self.filters[0]]), type(j_pix[self.filters[0]]))
+            #print('DEBUG:', i_pix[self.filters[0]], j_pix[self.filters[0]])
+
+            mags = {} ; data = {}
+            for f in self.filters:
+                #Center the image
+                i_pix[f] = i_pix[f] + self.nx[f] / 2
+                j_pix[f] = j_pix[f] + self.ny[f] / 2
+
+                # Mask out-of-bounds
+                mask    = (i_pix[f] >= 0) & (i_pix[f] < self.nx[f]) & (j_pix[f] >= 0) & (j_pix[f] < self.ny[f])
+                i_pix[f]   = i_pix[f][mask]
+                j_pix[f]   = j_pix[f][mask]
+
+                mags[f]    = self.mags[f][mask]
+                data[f]    = self.data[mask]
+                
         else:
-            i_pix = x_rot / self.pix_scale
-            j_pix = y_rot / self.pix_scale
 
-        #Center the image
-        i_pix = i_pix + self.nx / 2
-        j_pix = j_pix + self.ny / 2      
+            if to_indices:
+                # Convert to pixel indices
 
-        # Mask out-of-bounds
-        mask    = (i_pix >= 0) & (i_pix < self.nx) & (j_pix >= 0) & (j_pix < self.ny)
-        i_pix   = i_pix[mask]
-        j_pix   = j_pix[mask]
+                i_pix = np.floor(x_rot / self.pix_scale).astype(int)
+                j_pix = np.floor(y_rot / self.pix_scale).astype(int)
+            else:
+                i_pix = x_rot / self.pix_scale
+                j_pix = y_rot / self.pix_scale
 
-        mags    = {f:self.mags[f][mask] for f in self.filters}        
-        data    = self.data[mask]        
+            #Center the image
+            i_pix = i_pix + self.nx / 2
+            j_pix = j_pix + self.ny / 2      
+
+            # Mask out-of-bounds
+            mask    = (i_pix >= 0) & (i_pix < self.nx) & (j_pix >= 0) & (j_pix < self.ny)
+            i_pix   = i_pix[mask]
+            j_pix   = j_pix[mask]
+
+            mags    = {f:self.mags[f][mask] for f in self.filters}        
+            data    = self.data[mask]        
 
         return i_pix, j_pix, mags, data
 
@@ -214,35 +257,63 @@ class Mock:
         
         images = {}
         
-        for f in self.filters:        
-            flux = np.where(
+        for f in self.filters:
+            flux = (np.where(
                 data[:,self.stellar_type] > 12,                 #NS or BH
                 1e-9,
                 np.power(10, (0.4 * (sol_mags[f] - mags[f])))
+            ) if not isinstance(self.pix_scale, dict) else 
+            np.where(
+                data[f][:,self.stellar_type] > 12,                 #NS or BH
+                1e-9,
+                np.power(10, (0.4 * (sol_mags[f] - mags[f])))
+            ) 
             )
 
-            img, _, _ = np.histogram2d(
+            img, _, _ = (np.histogram2d(
                 j_pix, i_pix,
                 bins=[self.ny, self.nx],
                 range=[[0, self.ny], [0, self.nx]],
                 weights=flux
+            ) if not isinstance(self.pix_scale, dict) else 
+            np.histogram2d(
+                j_pix[f], i_pix[f],
+                bins=[self.ny[f], self.nx[f]],
+                range=[[0, self.ny[f]], [0, self.nx[f]]],
+                weights=flux
             )
+            )
+
             images[f] = img
 
         # Mass map
-        mass_map, _, _ = np.histogram2d(
+        mass_map, _, _ = (np.histogram2d(
             j_pix, i_pix,
             bins=[self.ny, self.nx],
             range=[[0, self.ny], [0, self.nx]],
             weights=data[:,self.stellar_mass]
+        )  if not isinstance(self.pix_scale, dict) else 
+        np.histogram2d(
+            j_pix[self.filters[0]], i_pix[self.filters[0]],
+            bins=[self.ny[self.filters[0]], self.nx[self.filters[0]]],
+            range=[[0, self.ny[self.filters[0]]], [0, self.nx[self.filters[0]]]],
+            weights=data[self.filters[0]][:,self.stellar_mass]
         )
+        )
+
         images['mass'] = mass_map
 
         # Number map
-        nums_map, _, _ = np.histogram2d(
+        nums_map, _, _ = (np.histogram2d(
             j_pix, i_pix,
             bins=[self.ny, self.nx],
             range=[[0, self.ny], [0, self.nx]]         
+        ) if not isinstance(self.pix_scale, dict) else 
+        np.histogram2d(
+            j_pix[self.filters[0]], i_pix[self.filters[0]],
+            bins=[self.ny[self.filters[0]], self.nx[self.filters[0]]],
+            range=[[0, self.ny[self.filters[0]]], [0, self.nx[self.filters[0]]]]
+        )
         )
         images['nums'] = nums_map
         
@@ -264,15 +335,15 @@ class Mock:
             elif dtype == '.npy':                
                 psfs[f] = np.load(file)
             elif dtype == '.fits':
-                with fits.open() as hdul:
+                with fits.open(file) as hdul:
                     psfs[f] = hdul[0].data
                     meta[f] = read_psf_meta(hdul, oversamp)
             else:
                 raise ValueError('file format currently not supported')
-        return psfs
+        return psfs, meta
 
     def convolve(self, images, psfs, sigma = None):
-                
+        
         mock_images = {}
         for f in self.filters:
             mock_images[f] = convolve_fft(images[f], psfs[f])
@@ -348,14 +419,16 @@ class Mock:
         return images
 
 
-    def create_upsampled_mock(self, psfs, factor : int, sigma = 0, sol_mags = sol_mags, upsample_psf = True): 
+    def create_upsampled_mock(self, psfs, factor, sigma = 0, sol_mags = sol_mags, upsample_psf = True): 
         """
         Computationally cheaper than create_true_mock, still expensive
 
         zx: binary refinement factor e.g. 2^zx -- since psf always uneven
         
-        """                        
-        factor = int(factor)
+        """              
+        if not isinstance(self.pix_scale, dict):                
+            factor = int(factor)
+
         print(f'Upsampling each pixel into {factor}x{factor} new pixels')
         
         i_pix, j_pix, mags, data = self.project_to_grid(False)        
@@ -364,24 +437,41 @@ class Mock:
         upsampled_psf = {}
 
         for f in self.filters:        
-            flux = np.where(
+            flux = (np.where(
                 data[:,self.stellar_type] > 12,                 #NS or BH
                 1e-9,
                 np.power(10, (0.4 * (sol_mags[f] - mags[f])))
+            ) if not isinstance(self.pix_scale, dict) else 
+            np.where(
+                data[f][:,self.stellar_type] > 12,                 #NS or BH
+                1e-9,
+                np.power(10, (0.4 * (sol_mags[f] - mags[f])))
+            )
             )
 
             #Upsampled approach
-            img, _, _ = np.histogram2d(
+            img, _, _ = (np.histogram2d(
                 j_pix, i_pix,
-                bins=[self.ny*factor, self.nx*factor],
+                bins=[self.ny, self.nx], #bins=[self.ny*factor, self.nx*factor],
                 range=[[0, self.ny], [0, self.nx]],
                 weights=flux
+            ) if not isinstance(self.pix_scale, dict) else 
+            np.histogram2d(
+                j_pix[f], i_pix[f],
+                bins=[self.ny[f], self.nx[f]], #bins=[self.ny[f]*factor[f], self.nx[f]*factor[f]],
+                range=[[0, self.ny[f]], [0, self.nx[f]]],
+                weights=flux
+            )
             )
 
             #Do the same for the PSF
             psf = psfs[f]
             if upsample_psf:
-                psf_hi = np.repeat(np.repeat(psf, factor, axis=0), factor, axis=1) / (factor * factor)
+                print('Upsampling the PSFs')
+                if isinstance(self.pix_scale, dict):
+                    psf_hi = np.repeat(np.repeat(psf, factor[f], axis=0), factor[f], axis=1) / (factor[f] * factor[f])
+                else:
+                    psf_hi = np.repeat(np.repeat(psf, factor, axis=0), factor, axis=1) / (factor * factor)
                 upsampled_psf[f] = psf_hi
             else:
                 upsampled_psf[f] = psf
@@ -389,26 +479,45 @@ class Mock:
             images[f] = img
 
         # Mass map
-        mass_map, _, _ = np.histogram2d(
+        mass_map, _, _ = (np.histogram2d(
             j_pix, i_pix,
             bins=[self.ny, self.nx],
             range=[[0, self.ny], [0, self.nx]],
             weights=data[:,self.stellar_mass]
+        )  if not isinstance(self.pix_scale, dict) else 
+        np.histogram2d(
+            j_pix[self.filters[0]], i_pix[self.filters[0]],
+            bins=[self.ny[self.filters[0]], self.nx[self.filters[0]]],
+            range=[[0, self.ny[self.filters[0]]], [0, self.nx[self.filters[0]]]],
+            weights=data[self.filters[0]][:,self.stellar_mass]
         )
-        images['mass'] = mass_map
+        )
 
+        images['mass'] = mass_map
         # Number map
-        nums_map, _, _ = np.histogram2d(
+        nums_map, _, _ = (np.histogram2d(
             j_pix, i_pix,
             bins=[self.ny, self.nx],
             range=[[0, self.ny], [0, self.nx]]         
+        ) if not isinstance(self.pix_scale, dict) else 
+        np.histogram2d(
+            j_pix[self.filters[0]], i_pix[self.filters[0]],
+            bins=[self.ny[self.filters[0]], self.nx[self.filters[0]]],
+            range=[[0, self.ny[self.filters[0]]], [0, self.nx[self.filters[0]]]]
+        )
         )
         images['nums'] = nums_map
 
+        print("PRE-CONVOLVING IMG:", [(f,im.shape) for f,im in images.items()])
+        print("PRE-CONVOLVING PSF:", [(f,im.shape) for f,im in upsampled_psf.items()])
         mock_images = self.convolve(images, upsampled_psf, sigma)
 
         for f in self.filters:
-            mock_images[f] = mock_images[f].reshape(self.ny, factor, self.nx, factor).sum(axis=(1, 3))
+            print('DOWNSAMPLING', f, self.ny/factor if not isinstance(self.pix_scale, dict) else self.ny[f]/factor[f])
+            mock_images[f] = (mock_images[f].reshape(self.ny//factor, factor, self.nx//factor, factor).sum(axis=(1, 3))
+                              if not isinstance(self.pix_scale, dict) else 
+                              mock_images[f].reshape(self.ny[f]//factor[f], factor[f], self.nx[f]//factor[f], factor[f]).sum(axis=(1, 3))
+            )
 
         return mock_images
 
