@@ -342,10 +342,10 @@ class Mock:
 
     def create_upsampled_mock(self, psfs, factor, sigma = 0, sol_mags = sol_mags, upsample_psf = True): 
         """
-        Computationally cheaper than create_true_mock, still expensive
-
-        zx: binary refinement factor e.g. 2^zx -- since psf always uneven
+        Oversample the grid of the image (and psf) with factor
         
+        #TODO: Allow further upsampling pf PSF and image even if psf is already upsampled?
+
         """              
         if not isinstance(self.pix_scale, dict):                
             factor = int(factor)
