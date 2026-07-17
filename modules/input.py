@@ -1,12 +1,12 @@
 EXECUTABLE      = 'fsps/src/output_mag.exe' #Or full path
-SIMULATION      = '47Tuc/w03-rh07'          #Simulation folder 
-METALLICITY     = 0.00332   
+SIMULATION      = '250k-A-R1-10'          #Simulation folder 
+METALLICITY     = 0.001  
 LOS_VELOCITY    = 0.0
 
 RUN_PARALLEL    = False #Parallelised
 MAX_FILES       = None  #Set an upper limit to the files
 
-SIMTYPE         = 'mocca'.upper() #nbody, mocca, or other?
+SIMTYPE         = 'nbody'.upper() #nbody, mocca, or other?
 
 PATH            = f"Simulations/{SIMTYPE}/{SIMULATION}/"
 OUTP            = f'output/{SIMULATION}/'
