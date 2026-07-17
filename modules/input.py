@@ -1,9 +1,9 @@
 EXECUTABLE      = 'fsps/src/output_mag.exe' #Or full path
-SIMULATION      = '250k-A-R1-10'          #Simulation folder 
+SIMULATION      = '250k-A-R1-10'            #Simulation folder 
 METALLICITY     = 0.001  
 LOS_VELOCITY    = 0.0
 
-RUN_PARALLEL    = False #Parallelised
+RUN_PARALLEL    = False #Parallelised if True
 MAX_FILES       = None  #Set an upper limit to the files
 
 SIMTYPE         = 'nbody'.upper() #nbody, mocca, or other?
@@ -16,7 +16,7 @@ if SIMTYPE == 'NBODY':
     
     COLUMNS = [0, 1, 9, 10, 14]     # Should be in order:  id, mass, radius, luminosity, stellar type
     SYMBOL  = 'single.40_'          # Files identifier
-    SYMBOL2 = ''                    # File extension to ignore
+    SYMBOL2 = ''                    # File extension, to ignore
     EXCLUDE = []
         
     SKIPROW = 1
@@ -69,10 +69,11 @@ else:
 
 
 # Mock image generator related paramaters
-NSNAPS      = 256       # maximum amount of snaps to consider (minimum of NSNAPS and actual snapshots will be used)
+
+NSNAPS      = 5         # maximum amount of snaps to consider (minimum of NSNAPS and actual snapshots will be used)
 NEXTRA1     = 2         # rotations/inclincations
 NEXTRA2     = 2         # distances
-INSTRUMENT  = 'JWST'    # or PanSTARRS
+INSTRUMENT  = 'HST'    # or PanSTARRS
 SEED        = None
 
 UPSAMPLE    = True    # Upsample the images and psfs
