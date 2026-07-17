@@ -62,8 +62,6 @@ for i in range(len(files)):
     else:
         masking.append(True)
 
-
-
 if isinstance(DISTANCE, (tuple, list)):
     assert isinstance(SIGMA_DIS, (tuple, list))
     assert isinstance(FOV, (tuple, list))
