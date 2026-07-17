@@ -68,7 +68,7 @@ def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_min = 0, R_max = np.inf
 
     position_angle = 0.5 * np.arctan2(2 * Ixy, Ixx - Iyy)
 
-    return ellip, position_angle #semi_major, semi_minor
+    return ellip, position_angle
 
 def get_triaxiality(x, y, z, x_c=0., y_c=0., z_c=0., m=1.0, R_min = 0, R_max=np.inf, mask = None):
     """
