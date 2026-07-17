@@ -11,6 +11,7 @@ from .constants import *
 from .functions import get_ellipticity, read_psf_meta
 
 #TODO: Make the rotation take the data as inputs so we can do multiple versions directly! Instead of using self.data
+#TODO: Make mass maps not need padding, upsampling etc?
 
 class Mock:
     def __init__(
@@ -88,27 +89,38 @@ class Mock:
         self.vxyz           = kwargs.get('vel_index', [5,6,7])
         self.radius         = kwargs.get('radius_index', 8)
         self.stellar_type   = kwargs.get('type_index', 9)
+                
+        self.true_pix_scale = kwargs.get('true_pix_scale', None)
+        self.oversamp       = kwargs.get('oversamp', None)
 
         # Ensure output folder exists
         os.makedirs(self.output_folder, exist_ok=True)
 
-        self.rad_2_arcsec   = u.rad.to(u.arcsec)
-        self.sol_mags       = sol_mags
+        self.rad_2_arcsec   = u.rad.to(u.arcsec)        
 
     def compute_grid(self):
         # For defining the FoV
         if isinstance(self.pix_scale, dict):
-            
-            self.nx = {} ; self.ny = {}
-            self.x_grid = {} ; self.y_grid = {}
-            self.X_grid = {} ; self.Y_grid = {}
+
+            self.nx = {}        ;   self.ny = {}
+            self.nx_0 = {}      ;   self.ny_0 = {}
+            self.x_grid = {}    ;   self.y_grid = {}
+            self.X_grid = {}    ;   self.Y_grid = {}
 
             for f,pix in self.pix_scale.items():
 
                 # If oversamp is known, snap to n_det * oversamp so downsampling is exact
                 if hasattr(self, 'oversamp') and self.oversamp is not None:
-                    self.nx[f] = int(np.round(self.fov_x / self.true_pix_scale[f])) * self.oversamp[f]
-                    self.ny[f] = int(np.round(self.fov_y / self.true_pix_scale[f])) * self.oversamp[f]
+                    raw_nx = self.fov_x / self.true_pix_scale[f]
+                    raw_ny = self.fov_y / self.true_pix_scale[f]
+
+                    # Round to the nearest even integer: preserves spatial consistency
+                    # (same physical FoV for all filters, deviating by at most 1 fine pixel)
+                    # while guaranteeing divisibility by 2 after downsampling.
+                    det_nx = 2 * int(np.round(raw_nx / 2))
+                    det_ny = 2 * int(np.round(raw_ny / 2))
+                    self.nx[f] = det_nx * self.oversamp[f]
+                    self.ny[f] = det_ny * self.oversamp[f]
                 else:
                     self.nx[f] = int(np.round(self.fov_x / pix))
                     self.ny[f] = int(np.round(self.fov_y / pix))
@@ -207,8 +219,8 @@ class Mock:
                 i_pix = {f:x_rot / pix_scale for f,pix_scale in self.pix_scale.items()}
                 j_pix = {f:y_rot / pix_scale for f,pix_scale in self.pix_scale.items()}
 
-            print('DEBUG:', i_pix.keys(), j_pix.keys())
-            print('DEBUG:', type(i_pix[self.filters[0]]), type(j_pix[self.filters[0]]))
+            #print('DEBUG:', i_pix.keys(), j_pix.keys())
+            #print('DEBUG:', type(i_pix[self.filters[0]]), type(j_pix[self.filters[0]]))
             #print('DEBUG:', i_pix[self.filters[0]], j_pix[self.filters[0]])
 
             mags = {} ; data = {}
@@ -306,7 +318,7 @@ class Mock:
 
             images[f] = img
 
-        # Mass map (no padding needed)
+        # Mass map (no padding needed) #TODO: Choose mass map with highest res
         mass_map, _, _ = (np.histogram2d(
             j_pix, i_pix,
             bins=[self.ny, self.nx],
@@ -400,7 +412,7 @@ class Mock:
             #Do the same for the PSF
             psf = psfs[f]
             if upsample_psf:
-                print('Upsampling the PSFs')
+                
                 if isinstance(self.pix_scale, dict):
                     psf_hi = np.repeat(np.repeat(psf, factor[f], axis=0), factor[f], axis=1) / (factor[f] * factor[f])
                 else:
@@ -411,49 +423,54 @@ class Mock:
 
             images[f] = img
 
-        # Mass map
-        mass_map, _, _ = (np.histogram2d(
-            j_pix, i_pix,
-            bins=[self.ny, self.nx],
-            range=[[0, self.ny], [0, self.nx]],
-            weights=data[:,self.stellar_mass]
-        )  if not isinstance(self.pix_scale, dict) else 
-        np.histogram2d(
-            j_pix[self.filters[0]], i_pix[self.filters[0]],
-            bins=[self.ny[self.filters[0]], self.nx[self.filters[0]]],
-            range=[[0, self.ny[self.filters[0]]], [0, self.nx[self.filters[0]]]],
-            weights=data[self.filters[0]][:,self.stellar_mass]
+
+        #TODO: Instead of using the first filter, use the highest res filter!
+        # Reuse oversampled pixel positions — integer-divide to get detector pixel coords
+        # This is equivalent to projecting at detector resolution
+        f0   = self.filters[0]
+        fact = factor if not isinstance(self.pix_scale, dict) else factor[f0]
+        ny0  = self.ny  if not isinstance(self.pix_scale, dict) else self.ny[f0]
+        nx0  = self.nx  if not isinstance(self.pix_scale, dict) else self.nx[f0]
+
+        if not isinstance(self.pix_scale, dict):
+            i_det = (i_pix / fact).astype(int)
+            j_det = (j_pix / fact).astype(int)
+            weights_mass = data[:, self.stellar_mass]            
+        else:
+            i_det = (i_pix[f0] / fact).astype(int)
+            j_det = (j_pix[f0] / fact).astype(int)
+            weights_mass = data[f0][:, self.stellar_mass]            
+
+        ny_det = ny0 // fact
+        nx_det = nx0 // fact
+
+        mass_map, _, _ = np.histogram2d(
+            j_det, i_det,
+            bins=[ny_det, nx_det],
+            range=[[0, ny_det], [0, nx_det]],
+            weights=weights_mass
         )
+        nums_map, _, _ = np.histogram2d(
+            j_det, i_det,
+            bins=[ny_det, nx_det],
+            range=[[0, ny_det], [0, nx_det]],
         )
 
         images['mass'] = mass_map
-        # Number map
-        nums_map, _, _ = (np.histogram2d(
-            j_pix, i_pix,
-            bins=[self.ny, self.nx],
-            range=[[0, self.ny], [0, self.nx]]         
-        ) if not isinstance(self.pix_scale, dict) else 
-        np.histogram2d(
-            j_pix[self.filters[0]], i_pix[self.filters[0]],
-            bins=[self.ny[self.filters[0]], self.nx[self.filters[0]]],
-            range=[[0, self.ny[self.filters[0]]], [0, self.nx[self.filters[0]]]]
-        )
-        )
         images['nums'] = nums_map
 
-        print("PRE-CONVOLVING IMG:", [(f,im.shape) for f,im in images.items()])
-        print("PRE-CONVOLVING PSF:", [(f,im.shape) for f,im in upsampled_psf.items()])
-        
+        #print("PRE-CONVOLVING IMG:", [(f,im.shape) for f,im in images.items()])
+        #print("PRE-CONVOLVING PSF:", [(f,im.shape) for f,im in upsampled_psf.items()])
         
         mock_images = self.convolve(images, upsampled_psf, sigma)
 
+        # Downsample filter images
         for f in self.filters:
-            print('DOWNSAMPLING', f, self.ny/factor if not isinstance(self.pix_scale, dict) else self.ny[f]/factor[f])
-            
-            mock_images[f] = (mock_images[f].reshape(self.ny//factor, factor, self.nx//factor, factor).sum(axis=(1, 3))
-                              if not isinstance(self.pix_scale, dict) else 
-                              mock_images[f].reshape(self.ny[f]//factor[f], factor[f], self.nx[f]//factor[f], factor[f]).sum(axis=(1, 3))
-            )
+            fact = factor if not isinstance(self.pix_scale, dict) else factor[f]
+            ny   = self.ny  if not isinstance(self.pix_scale, dict) else self.ny[f]
+            nx   = self.nx  if not isinstance(self.pix_scale, dict) else self.nx[f]
+            #print('DOWNSAMPLING', f, ny/fact)
+            mock_images[f] = mock_images[f].reshape(ny//fact, fact, nx//fact, fact).sum(axis=(1, 3))
 
         return mock_images
 
@@ -461,62 +478,34 @@ class Mock:
     def convolve(self, images, psfs, sigma = None):
         
         mock_images = {}
-        for f in self.filters:
-            psf_f = np.clip(psfs[f], 0, None)    # zero Airy-ring troughs; re-normalised below
-            mock_images[f] = convolve_fft(images[f], psf_f, allow_huge=True, normalize_kernel=True)
-            if hasattr(self, 'pad'):
-                pad_f = self.pad[f] if isinstance(self.pad, dict) else self.pad                
-                if pad_f > 0:
-                    mock_images[f] = mock_images[f][pad_f:-pad_f, pad_f:-pad_f]
-            mock_images[f] = np.clip(mock_images[f], 0, None)  # remove residual Gibbs ringing negatives
-                
-        if sigma is None:
-            mock_images['mass'] = images['mass']
-        else:
-            if images['mass'].ndim > 2:
-                kernel = (0, sigma, sigma)
+
+        for f in images.keys():
+
+            if f in self.filters:
+                psf_f = psfs[f] #np.clip(psfs[f], 0, None)    # zero Airy-ring troughs; re-normalised below
+                mock_images[f] = convolve_fft(images[f], psf_f, allow_huge=True, normalize_kernel=True)
+                if hasattr(self, 'pad'):
+                    pad_f = self.pad[f] if isinstance(self.pad, dict) else self.pad                
+                    if pad_f > 0:
+                        mock_images[f] = mock_images[f][pad_f:-pad_f, pad_f:-pad_f]
+                mock_images[f] = np.clip(mock_images[f], 0, None)  # remove residual Gibbs ringing negatives
             else:
-                kernel = (sigma, sigma)
-            mock_images['mass'] = gaussian_filter(images['mass'], kernel)
+                if sigma is None:
+                    mock_images[f] = images[f]            
+                else:
+                    if images[f].ndim > 2:
+                        kernel = (0, sigma, sigma)
+                    else:
+                        kernel = (sigma, sigma)
+                    mock_images[f] = gaussian_filter(images[f], kernel)
+
         return mock_images
-
-
-    def get_psfs(self, path, filters = None, dtype = '.dat', oversamp = None, **kwargs):
-        
-        #dtype = path.split('.')[-1]
-        
-        psfs = {}
-        meta = {} if dtype == '.fits' else None
-        if filters is None:
-            iterate = self.filters
-        else:
-            iterate = filters
-        for f in iterate:
-            file = os.path.join(path, f'PSF_{f}{dtype}')
-            if dtype == '.dat':
-                psf_data = np.loadtxt(file)
-                Npsf = int(np.sqrt(psf_data.shape[0]))    
-                psfs[f] = psf_data[:,-1].reshape((Npsf, Npsf))
-            elif dtype == '.npy':                
-                psfs[f] = np.load(file)
-            elif dtype == '.fits':
-                with fits.open(file) as hdul:
-                    psfs[f] = hdul[kwargs.get('fits_id',0)].data
-                    meta[f] = read_psf_meta(hdul, oversamp)
-                    if np.isnan(psfs[f]).any():
-                        print(f'NaNs detected in PSF: {np.isnan(psfs[f]).sum()} out of {len(psfs[f].ravel())} pixels')
-                    elif (psfs[f] < 0).any():
-                        print(f'<0 detected in PSF: {(psfs[f] < 0).sum()} out of {len(psfs[f].ravel())} pixels')
-            else:
-                raise ValueError('file format currently not supported')
-        return psfs, meta
-
 
     def get_padding(self, psf, pad = None):
         if pad is None:
             if isinstance(self.nx, dict):
                 self.pad = {f: min(self.nx[f]//2, psf[f].shape[0]//2) for f in self.filters}
-            else:            
+            else:
                 self.pad = min(self.nx//2, psf[self.filters[0]].shape[0]//2)
         else:
             self.pad = pad
@@ -543,7 +532,7 @@ class Mock:
     def apply_smoothing(self, img, i_pix, j_pix, limit=10):
         r = np.sqrt(i_pix**2 + j_pix**2)
         sigma_pix = np.median(r)      # ≈ half-light radius in oversampled pixels
-        print('sigma_pix', sigma_pix)
+        #print('sigma_pix', sigma_pix)
         if sigma_pix < limit:
             print('Applying gaussian smoothing on mock image')
             sigma_kernel = max(sigma_pix, 1.0)   # avoid sigma=0
@@ -582,85 +571,26 @@ def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_c
     # concatenate vertically: one row per star
     return np.vstack(all_star_blocks)
 
-
-def looper(image, i_pix, j_pix, flux, psf):
-    
-    image_shape = image.shape
-    psf_shape = psf.shape
-    psf_center = (psf_shape[0] // 2, psf_shape[1] // 2)    
-    if np.isnan(psf).any():        
-        raise ValueError('NaN detected in psf')
-
-    counter = 0
-    for i,j,F in zip(i_pix, j_pix, flux):
-        
-        if F == 1e-9: #Stellar remnant
-            print("Stellar remnant! Skipping")
-            continue
-        elif np.isnan(F):
-            print("Flux is nan! Skipping")
-            continue
-        elif F < 0:
-            print("Flux is negative! Skipping")
-            continue            
-
-        # Calculate integer and fractional offsets
-        int_x, frac_x = divmod(i, 1)
-        int_y, frac_y = divmod(j, 1)
-
-        # Shift PSF by fractional pixel offset using Fourier shift
-        shifted_psf = ifft2(fourier_shift(fft2(psf), [-frac_y, -frac_x])).real
-        
-        #shifted_psf = np.clip(shifted_psf, 0, np.inf)
-        shifted_psf = np.abs(shifted_psf)
-        shifted_psf /= shifted_psf.sum()
-
-        if np.isnan(shifted_psf).any():
-            np.nan_to_num(shifted_psf, False)
-            print('psf_shifted nan')
-            print('psf_shifted max', np.nanmax(shifted_psf))
-            print('psf_shifted sum', np.nansum(shifted_psf))        
-        elif (shifted_psf < 0).any():
-            print('psf_shifted < 0')
-            print('psf_shifted min', np.nanmin(shifted_psf))
-            print('psf_shifted max', np.nanmax(shifted_psf))
-            print('psf_shifted sum', np.nansum(shifted_psf))                
-
-        # Calculate pixel ranges to place PSF
-        x_start = int(int_x) - psf_center[1]
-        y_start = int(int_y) - psf_center[0]
-
-        # Handle boundary conditions and add scaled PSF
-        x_end = x_start + psf_shape[1]
-        y_end = y_start + psf_shape[0]
-
-        # Add to image with boundary checks
-        x_slice_img = slice(max(x_start, 0), min(x_end, image_shape[1]))
-        y_slice_img = slice(max(y_start, 0), min(y_end, image_shape[0]))
-
-        x_slice_psf = slice(max(0, -x_start), psf_shape[1] - max(0, x_end - image_shape[1]))
-        y_slice_psf = slice(max(0, -y_start), psf_shape[0] - max(0, y_end - image_shape[0]))
-
-        convolved_star = F * shifted_psf[y_slice_psf, x_slice_psf]
-
-        if np.isnan(convolved_star).any():
-            print('convolved_star nan!')
-            print('Flux is', F)
-            print('x_slice_img is', x_slice_img)
-            print('y_slice_img is', y_slice_img)
-            print('x_slice_psf is', x_slice_psf)
-            print('y_slice_psf is', y_slice_psf)
-        elif np.any(convolved_star < 0):
-            print('convolved_star < 0!')
-            print('Flux is', F)            
-            print('x_slice_img is', x_slice_img)
-            print('y_slice_img is', y_slice_img)
-            print('x_slice_psf is', x_slice_psf)
-            print('y_slice_psf is', y_slice_psf)
-
-
-        image[y_slice_img, x_slice_img] += convolved_star
-        counter += 1
-
-    print(counter, len(i_pix))
-    return image
+def get_psfs(path, filters, dtype = '.dat', oversamp = None, **kwargs):
+            
+    psfs = {}
+    meta = {} if dtype == '.fits' else None    
+    for f in filters:
+        file = os.path.join(path, f'PSF_{f}{dtype}')
+        if dtype == '.dat':
+            psf_data = np.loadtxt(file)
+            Npsf = int(np.sqrt(psf_data.shape[0]))    
+            psfs[f] = psf_data[:,-1].reshape((Npsf, Npsf))
+        elif dtype == '.npy':                
+            psfs[f] = np.load(file)
+        elif dtype == '.fits':
+            with fits.open(file) as hdul:
+                psfs[f] = hdul[kwargs.get('fits_id',0)].data
+                meta[f] = read_psf_meta(hdul, oversamp)
+                if np.isnan(psfs[f]).any():
+                    print(f'NaNs detected in PSF: {np.isnan(psfs[f]).sum()} out of {len(psfs[f].ravel())} pixels')
+                elif (psfs[f] < 0).any():
+                    print(f'<0 detected in PSF: {(psfs[f] < 0).sum()} out of {len(psfs[f].ravel())} pixels')
+        else:
+            raise ValueError('file format currently not supported')
+    return psfs, meta
