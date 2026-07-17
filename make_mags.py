@@ -34,7 +34,7 @@ def compute_mags(i, files):
     num_snap = num_snap.replace(SYMBOL2, "")
 
     #NBODY binaries
-    if binaries is not None:
+    if binaries is not None and COLUMN3 is not None:
         if sim.replace(SYMBOL, SYMBOL3) in binaries:
             simbinary = sim.replace(SYMBOL, SYMBOL3)
             with open(simbinary, 'r') as f:
@@ -50,7 +50,7 @@ def compute_mags(i, files):
         Ncols_binary    = 0
     
     #NBODY triples
-    if mergers is not None:
+    if mergers is not None and COLUMN4 is not None:
         if sim.replace(SYMBOL, SYMBOL4) in mergers:
             simmerger = sim.replace(SYMBOL, SYMBOL4)
 
@@ -156,7 +156,6 @@ print(f'Using simulation: {SIMULATION} of type {SIMTYPE}')
 
 if __name__ == '__main__':
     if RUN_PARALLEL:
-
         num_processes = os.cpu_count() if SIMTYPE != 'LIMEPY' else 4
         print('Working on ', num_processes, ' cpus')
         with concurrent.futures.ProcessPoolExecutor(max_workers=num_processes) as executor:
