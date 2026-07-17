@@ -4,8 +4,7 @@ import numpy as np
 import astropy.units as u
 from astropy.io import fits
 from astropy.convolution import convolve_fft #change to scipy?
-from scipy.ndimage import gaussian_filter, fourier_shift, zoom
-from numpy.fft import fft2, ifft2
+from scipy.ndimage import gaussian_filter
 
 from .constants import *
 from .functions import get_ellipticity, read_psf_meta
