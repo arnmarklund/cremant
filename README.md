@@ -36,9 +36,12 @@ make -f FSPF-Makefile
 Voila!
 
 
-
-# TODO in setup.py:
-- Make a setup python file that moves the fspf Makefile and output mag things correctly?
-- install fsps
-- move the Cremant/fspf/ files into the real fsps and make/compile
-
+# Examples
+A very basic example can be found in
+```
+example_notebook.py
+```
+while a more thourough example script exists in 
+```
+make_mock_example.py
+```
