@@ -13,14 +13,14 @@ from modules.modules import Mock, load_star_data, get_psfs
 
 simulation          = 'SIM_A_R1_d10' #simulation of choice
 instrument          = 'HST' #example instrument
-filters             = slice(1,4) #Get the indices of the mag files that corresponds to instrument
-pixelscale          = 0.04 #Pixelscale, can also be read from PSF file(s)
+filters             = slice(1,4) #Get the indices of the associated passbands in the mag files
+pixelscale          = 0.04 #Pixelscale, can also be read from a PSF file's meta data (if applicable)
 phot_filter         = 'F336W', 'F475W', 'F814W'
 PSF_path            = os.path.join('psfs', instrument)
 FOV                 = 12.0 #Field of view in arcsec
 upsample            = True #Should images/psfs be upsampled during creation (final output is NOT upsampled)
 factor              = 4
-psf_is_upsampled    = False #is the psf upsampled?
+psf_is_upsampled    = False #is the psf upsampled? Yes for JWST and Euclid
 
 
 #These are the base sizes we allow the coarsest image to have (relevant for AI)
@@ -143,7 +143,6 @@ if not data.shape[0] == magn.shape[0]:
     magn = magn[:len(data)]
 
 
-
 #________________________________ PSFs ________________________________
 
 #Get PSFs | default HST
@@ -159,7 +158,7 @@ if psf_meta is not None:
         true_pixel_scale    = {f:psf_meta[f]['det_pixelscl'] for f in phot_filter}
         oversamp            = {f:psf_meta[f]['oversamp'] for f in phot_filter}
     else:
-        pixel_scale         = {f:psf_meta[f]['det_pixelscl'] for f in PHOTOMETRIC_FILTERS}
+        pixel_scale         = {f:psf_meta[f]['det_pixelscl'] for f in phot_filter}
         true_pixel_scale    = pixel_scale
         oversamp            = None
 
