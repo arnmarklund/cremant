@@ -481,7 +481,7 @@ class Mock:
         for f in images.keys():
 
             if f in self.filters:
-                psf_f = psfs[f] #np.clip(psfs[f], 0, None)    # zero Airy-ring troughs; re-normalised below
+                psf_f = psfs[f] if isinstance(psfs,dict) else psfs #np.clip(psfs[f], 0, None)    # zero Airy-ring troughs; re-normalised below
                 mock_images[f] = convolve_fft(images[f], psf_f, allow_huge=True, normalize_kernel=True)
                 if hasattr(self, 'pad'):
                     pad_f = self.pad[f] if isinstance(self.pad, dict) else self.pad                
