@@ -11,7 +11,7 @@ source path/to/your/venv/bin/activate
 
 git clone https://github.com/arnmarklund/cremant.git
 
-cd Cremant
+cd cremant
 
 pip install requirements.txt
 ```
