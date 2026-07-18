@@ -1,13 +1,13 @@
 output/
 logs/
+Mock_Example/
 filters.txt
 modules/input.py
+modules/__pycache__
 psfs/Euclid
 psfs/LSST
 psfs/JWST
 simulations/NBODY/250k-A-R1-10/single.40_288128
-Mock_Example/
-modules/__pycache__
 *.pyc
 */*.pyc
 *copy.py
