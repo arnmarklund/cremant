@@ -1,6 +1,9 @@
 # Creating REalistic Mock imAges for Numerical simulaTions
 
 # Installation
+
+Create a virtual environment, clone CREMANT and install requirements
+
 ```
 python -m venv path/to/your/venv
 
@@ -14,12 +17,15 @@ pip install requirements.txt
 ```
 
 
-Install fsps outside of CREMANT (or rename CREMANT's fsps folder)
+Install FSPS outside of CREMANT (or rename CREMANT's fsps folder)
 ```
 git clone https://github.com/cconroy20/fsps.git
 ```
-TODO: setenv SPS_home to the path which has the src folder for FSPS
-In your .bashrc (or equivalent) export SPS_HOME="/Users/username/fsps/"
+
+You must then "setenv SPS_home" to the path which has the src folder for FSPS. In your .bashrc (or equivalent) 
+```
+export SPS_HOME="/Users/username/fsps/"
+```
 
 Enter the real FSPS directory and copy CREMANT's fsps files into src
 ```
@@ -39,5 +45,19 @@ Voila! You should now be able to use CREMANT
 
 
 # Examples
-A very basic example on how to create a mock image can be found in "example_notebook.py" while a more thourough example script "make_mock_example.py".
+
+## Using FSPS on a simulation snapshot
+
+In Simulations/NBODY/ there is a zipped snapshot from the ROLLIN' simulation "250k-A-R1-10" (see https://ui.adsabs.harvard.edu/abs/2026A%26A...708A..10B/abstract). To compute the magnitudes:
+
+1. Choose which filters you want to use in filters.txt (currently PSFs are only available for a selected number of passbands for HST and JWST, see psfs/)
+2. Update the FILTERS indices and the PHOTOMETRIC_FILTERS in modules/input.py
+3. Run 
+```
+python make_mags.py
+```
+
+## Using CREMANT on a simulation snapshot
+
+A very basic example on how to create a mock image can be found in "example_notebook.py" while a more thourough example can be found in "make_mock_example.py". To build a dataset of mock images, see "make_mock.py" and associated modules (e.g. input.py).
 
