@@ -19,7 +19,7 @@ psfs/Euclid
 psfs/LSST
 Simulations/
 Mock_Example/
-modules/__pycache__/
+modules/__pycache__
 *.pyc
 */*.pyc
 *copy.py
