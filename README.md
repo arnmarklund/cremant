@@ -28,7 +28,7 @@ You must then "setenv SPS_home" to the path which has the src folder for FSPS. I
 export SPS_HOME="/Users/username/fsps/"
 ```
 
-Enter the real FSPS directory and copy CREMANT's fsps files into src
+Move into the real FSPS directory and copy CREMANT's fsps files into src
 ```
 cd fsps
 
@@ -39,7 +39,7 @@ Enter the src and run the custom Makefile script
 ```
 cd src
 
-make -f FSPF-Makefile
+make -f cremant-Makefile
 ```
 
 Voila! You should now be able to use CREMANT
