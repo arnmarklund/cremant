@@ -31,7 +31,7 @@ Enter the real FSPS directory and copy CREMANT's fsps files into src
 ```
 cd fsps
 
-cp ../Cremant/fsps/* src/
+cp ../cremant/fsps/* src/
 ```
 
 Enter the src and run the custom Makefile script
