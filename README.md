@@ -49,7 +49,7 @@ Voila! You should now be able to use CREMANT
 
 ## Using FSPS on a simulation snapshot
 
-In Simulations/NBODY/ there is a zipped snapshot from the ROLLIN' simulation "250k-A-R1-10" (see https://ui.adsabs.harvard.edu/abs/2026A%26A...708A..10B/abstract). To compute the magnitudes:
+In simulations/NBODY/ there is a zipped snapshot from the ROLLIN' simulation "250k-A-R1-10" (see https://ui.adsabs.harvard.edu/abs/2026A%26A...708A..10B/abstract). To compute the magnitudes:
 
 1. Choose which filters you want to use in filters.txt (currently PSFs are only available for a selected number of passbands for HST and JWST, see psfs/)
 2. Update the FILTERS indices and the PHOTOMETRIC_FILTERS in modules/input.py
