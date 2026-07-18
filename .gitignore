@@ -15,3 +15,16 @@ move_remnants.sh
 analyse.ipynb
 filters.txt
 modules/input.py
+psfs/Euclid
+psfs/LSST
+Simulations/
+Mock_Example/
+modules/__pycache__/
+*.pyc
+*/*.pyc
+*copy.py
+*/*copy.py
+binary_evolution.py
+filters.txt
+make_mock_old.py
+mock_tester.py
