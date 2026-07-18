@@ -9,7 +9,7 @@ python -m venv path/to/your/venv
 
 source path/to/your/venv/bin/activate
 
-git clone https://github.com/arnmarklund/Cremant.git
+git clone https://github.com/arnmarklund/cremant.git
 
 cd Cremant
 
