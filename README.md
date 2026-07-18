@@ -19,6 +19,7 @@ pip install requirements.txt
 
 Install FSPS outside of CREMANT (or rename CREMANT's fsps folder)
 ```
+cd ..
 git clone https://github.com/cconroy20/fsps.git
 ```
 
