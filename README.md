@@ -67,9 +67,10 @@ A very basic example on how to create a mock image can be found in "example_note
 
 This repo uses Git LFS (https://git-lfs.github.com) to store JWST PSF files (`psfs/JWST/*.fits`).
 
-1. Install git-lfs (once per machine):
-   `conda install -c conda-forge git-lfs` or your OS package manager, then run
-   `git lfs install`
+Install git-lfs (once per machine):
+```conda install -c conda-forge git-lfs``` 
+or by using your OS package manager, then run
+```git lfs install```
 
 If you have not yet cloned this repo, follow the installation above. Otherwise, if you already cloned the repo before installing git-lfs, run this from inside the repo to fetch the actual PSF files:
-    `git lfs pull`
+```git lfs pull```
