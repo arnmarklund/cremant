@@ -74,11 +74,11 @@ def compute_mags(i, files):
         first_data_line = next(f)  # this is the first actual data line
     Ncols = len(first_data_line.split())
     
-    input_1=sim                                                         #simualtion snapshot
+    input_1=sim                                                 #simualtion snapshot
     input_2=f"{OUTP}/Mags/mags_"+num_snap                       #name of output file 1
     input_3=f"{OUTP}/Mags/integrated_mag_"+num_snap             #name of output file 2
-    input_4=METALLICITY                                                 #metallicyt of the simulation
-    input_5=LOS_VELOCITY                                                #velcoity of the cluster along the line-of-sight (only needed to redshift/blueshit the spectra)
+    input_4=METALLICITY                                         #metallicyt of the simulation
+    input_5=LOS_VELOCITY                                        #velcoity of the cluster along the line-of-sight (only needed to redshift/blueshit the spectra)
     input_6=",".join(str(c) for c in COLUMNS)
     input_7=SKIPROW
     input_8=Ncols
