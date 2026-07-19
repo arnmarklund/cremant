@@ -2,11 +2,9 @@ output/
 logs/
 Mock_Example/
 filters.txt
-modules/input.py
 modules/__pycache__
 psfs/Euclid
 psfs/LSST
-psfs/JWST
 simulations/NBODY/250k-A-R1-10/single.40_288128
 *.pyc
 */*.pyc
