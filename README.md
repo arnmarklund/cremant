@@ -2,16 +2,16 @@
 
 # Installation
 
-Create a virtual environment, clone CREMANT and install requirements
+Clone CREMANT, create a virtual environment, and install requirements
 
 ```
-python -m venv path/to/your/venv
-
-source path/to/your/venv/bin/activate
-
 git clone https://github.com/arnmarklund/cremant.git
 
 cd cremant
+
+python -m venv path/to/your/venv
+
+source path/to/your/venv/bin/activate
 
 pip install requirements.txt
 ```
