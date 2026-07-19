@@ -1,1 +1,2 @@
 example_notebook.ipynb linguist-generated=true
+psfs/JWST/*.fits filter=lfs diff=lfs merge=lfs -text
