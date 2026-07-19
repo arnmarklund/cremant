@@ -76,7 +76,7 @@ or by using your OS package manager, then run
 git lfs install
 ```
 
-If you have not yet cloned this repo, follow the installation above. Otherwise, if you already cloned the repo before installing git-lfs, run this from inside the repo to fetch the actual PSF files:
+If you have not yet cloned this repo, follow the [Installation](#installation) above. Otherwise, if you already cloned the repo before installing git-lfs, run this from inside the repo to fetch the actual PSF files:
 ```
 git lfs pull
 ```
