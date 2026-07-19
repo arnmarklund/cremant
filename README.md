@@ -62,3 +62,14 @@ python make_mags.py
 
 A very basic example on how to create a mock image can be found in "example_notebook.py" while a more thourough example can be found in "make_mock_example.py". To build a dataset of mock images, see "make_mock.py" and associated modules (e.g. input.py).
 
+
+## Downloading additional PSF files (Git LFS)
+
+This repo uses Git LFS (https://git-lfs.github.com) to store JWST PSF files (`psfs/JWST/*.fits`).
+
+1. Install git-lfs (once per machine):
+   `conda install -c conda-forge git-lfs` or your OS package manager, then run
+   `git lfs install`
+
+If you have not yet cloned this repo, follow the installation above. Otherwise, if you already cloned the repo before installing git-lfs, run this from inside the repo to fetch the actual PSF files:
+    `git lfs pull`
