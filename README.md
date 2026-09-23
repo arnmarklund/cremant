@@ -17,10 +17,16 @@ pip install -r requirements.txt
 ```
 
 
-Install FSPS outside of CREMANT (or rename CREMANT's fsps folder)
+Install FSPS outside of CREMANT (or rename CREMANT's fsps folder). CREMANT's custom
+`sps_vars.f90` currently predates FSPS's alpha-element-enhanced isochrone support
+(added after the `v3.3` release), so you must check out the `v3.3` tag rather than
+`master` until CREMANT is updated to match the newer FSPS API.
 ```
 cd ..
 git clone https://github.com/cconroy20/fsps.git
+cd fsps
+git checkout v3.3
+cd ..
 ```
 
 You must then "setenv SPS_home" to the path which has the src folder for FSPS. In your .bashrc (or equivalent) 
