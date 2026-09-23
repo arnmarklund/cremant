@@ -12,6 +12,9 @@ from .functions import get_ellipticity, read_psf_meta
 #TODO: Make the rotation take the data as inputs so we can do multiple versions directly! Instead of using self.data
 #TODO: Make mass maps not need padding, upsampling etc?
 
+#TODO: Do we use the PSF's respective upsampling factor or have we reduced it to a common one?
+#TODO: Increase JWST M87 to 24x24 pixels?
+
 class Mock:
     def __init__(
             self, 
@@ -127,8 +130,7 @@ class Mock:
                 # Create 2D grid
                 self.x_grid[f] = np.linspace(0, self.fov_x, self.nx[f], endpoint=False)
                 self.y_grid[f] = np.linspace(0, self.fov_y, self.ny[f], endpoint=False)
-                self.X_grid[f], self.Y_grid[f] = np.meshgrid(self.x_grid[f], self.y_grid[f], indexing='xy')
-                print('DEBUG GRID', self.nx[f], self.X_grid[f].shape)
+                self.X_grid[f], self.Y_grid[f] = np.meshgrid(self.x_grid[f], self.y_grid[f], indexing='xy')                
 
         else:        
             self.nx = int(np.round(self.fov_x / self.pix_scale))
