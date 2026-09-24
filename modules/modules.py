@@ -7,6 +7,7 @@ from astropy.convolution import convolve_fft #change to scipy?
 from scipy.ndimage import gaussian_filter
 
 from .constants import *
+from .conversions import *
 from .functions import get_ellipticity, read_psf_meta
 
 #TODO: Make the rotation take the data as inputs so we can do multiple versions directly! Instead of using self.data
@@ -14,6 +15,61 @@ from .functions import get_ellipticity, read_psf_meta
 
 #TODO: Do we use the PSF's respective upsampling factor or have we reduced it to a common one?
 #TODO: Increase JWST M87 to 24x24 pixels?
+
+def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets, skiprow):
+    """
+    path: path to files
+    n_stars: number of stars per row
+    shared_pos_slice: slice for positions
+    shared_vel_slice: slice for velocities
+    per_star_cols: dict of per-star field offsets (relative to star block)
+    block_offsets: list of absolute offsets for each star's block
+    """
+
+    data = np.loadtxt(path, skiprows=skiprow)
+
+    all_star_blocks = []
+    for i in range(n_stars):
+        # compute absolute columns for this star
+        cols = [
+            block_offsets[i] + per_star_cols["name"],
+            block_offsets[i] + per_star_cols["mass"],
+            *range(shared_pos_slice.start, shared_pos_slice.stop),
+            *range(shared_vel_slice.start, shared_vel_slice.stop),
+            block_offsets[i] + per_star_cols["radius"],
+            block_offsets[i] + per_star_cols["stellar_type"],
+        ]
+        if data.ndim > 1:
+            all_star_blocks.append(data[:, cols])
+        else:
+            all_star_blocks.append(data[cols])
+
+    # concatenate vertically: one row per star
+    return np.vstack(all_star_blocks)
+
+def get_psfs(path, filters, dtype = '.dat', oversamp = None, **kwargs):
+            
+    psfs = {}
+    meta = {} if dtype == '.fits' else None    
+    for f in filters:
+        file = os.path.join(path, f'PSF_{f}{dtype}')
+        if dtype == '.dat':
+            psf_data = np.loadtxt(file)
+            Npsf = int(np.sqrt(psf_data.shape[0]))    
+            psfs[f] = psf_data[:,-1].reshape((Npsf, Npsf))
+        elif dtype == '.npy':                
+            psfs[f] = np.load(file)
+        elif dtype == '.fits':
+            with fits.open(file) as hdul:
+                psfs[f] = hdul[kwargs.get('fits_id',0)].data
+                meta[f] = read_psf_meta(hdul, oversamp)
+                if np.isnan(psfs[f]).any():
+                    print(f'NaNs detected in PSF: {np.isnan(psfs[f]).sum()} out of {len(psfs[f].ravel())} pixels')
+                elif (psfs[f] < 0).any():
+                    print(f'<0 detected in PSF: {(psfs[f] < 0).sum()} out of {len(psfs[f].ravel())} pixels')
+        else:
+            raise ValueError('file format currently not supported')
+    return psfs, meta
 
 class Mock:
     def __init__(
@@ -541,57 +597,256 @@ class Mock:
         return img
 
 
-def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets, skiprow):
-    """
-    path: path to files
-    n_stars: number of stars per row
-    shared_pos_slice: slice for positions
-    shared_vel_slice: slice for velocities
-    per_star_cols: dict of per-star field offsets (relative to star block)
-    block_offsets: list of absolute offsets for each star's block
-    """
+class MockBackgroundConverter:
 
-    data = np.loadtxt(path, skiprows=skiprow)
+    """Combine mock images and backgrounds"""
 
-    all_star_blocks = []
-    for i in range(n_stars):
-        # compute absolute columns for this star
-        cols = [
-            block_offsets[i] + per_star_cols["name"],
-            block_offsets[i] + per_star_cols["mass"],
-            *range(shared_pos_slice.start, shared_pos_slice.stop),
-            *range(shared_vel_slice.start, shared_vel_slice.stop),
-            block_offsets[i] + per_star_cols["radius"],
-            block_offsets[i] + per_star_cols["stellar_type"],
-        ]
-        if data.ndim > 1:
-            all_star_blocks.append(data[:, cols])
+    #TODO: If background is bigger, not really an issue. Just add mock image at centre
+    # so implement this at some point! 
+
+
+    def __init__(self, M_sol: dict, do_extinction=False, return_unit = 'mag'):
+        self.M_sol = M_sol  # Solar magnitude
+        # avoid name clash with method
+        self.do_extinction_flag = do_extinction
+        self.return_unit      = return_unit
+
+    @staticmethod
+    def _broadcast_like(param, ref):
+        """
+        Make scalar/(B,) params broadcast correctly against ref image:
+        ref can be (H,W) or (B,H,W).
+        """
+        arr = np.asarray(param)
+
+        # scalar
+        if arr.ndim == 0:
+            return arr
+
+        # already aligned
+        if arr.shape == ref.shape:
+            return arr
+
+        # (B,) -> (B,1,1) for batched images
+        if ref.ndim >= 3 and arr.ndim == 1 and arr.shape[0] == ref.shape[0]:
+            return arr.reshape((arr.shape[0],) + (1,) * (ref.ndim - 1))
+
+        # let numpy try normal broadcasting otherwise
+        return arr
+
+    def _apply_extinction(self, img, A_lambda, deredden=True):
+        if deredden:  # Applied to background in flux units
+            return img * 10 ** (0.4 * A_lambda)
+        return img * 10 ** (-0.4 * A_lambda)
+
+    def do_noise(self, image, back, threshold = 1e4):
+                
+        if back.ndim == 3:
+            axis = (1,2)
         else:
-            all_star_blocks.append(data[cols])
+            axis = (0,1)
 
-    # concatenate vertically: one row per star
-    return np.vstack(all_star_blocks)
+        median  = np.nanmedian(back, axis = axis)
 
-def get_psfs(path, filters, dtype = '.dat', oversamp = None, **kwargs):
-            
-    psfs = {}
-    meta = {} if dtype == '.fits' else None    
-    for f in filters:
-        file = os.path.join(path, f'PSF_{f}{dtype}')
-        if dtype == '.dat':
-            psf_data = np.loadtxt(file)
-            Npsf = int(np.sqrt(psf_data.shape[0]))    
-            psfs[f] = psf_data[:,-1].reshape((Npsf, Npsf))
-        elif dtype == '.npy':                
-            psfs[f] = np.load(file)
-        elif dtype == '.fits':
-            with fits.open(file) as hdul:
-                psfs[f] = hdul[kwargs.get('fits_id',0)].data
-                meta[f] = read_psf_meta(hdul, oversamp)
-                if np.isnan(psfs[f]).any():
-                    print(f'NaNs detected in PSF: {np.isnan(psfs[f]).sum()} out of {len(psfs[f].ravel())} pixels')
-                elif (psfs[f] < 0).any():
-                    print(f'<0 detected in PSF: {(psfs[f] < 0).sum()} out of {len(psfs[f].ravel())} pixels')
+        if back.ndim == 3:
+            image     += median[:,None,None]
         else:
-            raise ValueError('file format currently not supported')
-    return psfs, meta
+            image     += median
+
+
+        lam             = np.nan_to_num(image, nan=0.0, posinf=0.0, neginf=0.0)
+        lam             = np.clip(lam, 0, 1e9)
+        noised_image    = np.empty_like(lam, dtype=np.float32)
+
+        mask    = lam < threshold
+
+        #Eaxct Poisson
+        noised_image[mask]  = np.float32(np.random.poisson(lam[mask]))
+        noised_image[~mask] = np.random.normal(loc=lam[~mask], scale=np.sqrt(lam[~mask]))
+
+        if back.ndim == 3:
+            noised_image     -= median[:,None,None]
+        else:
+            noised_image     -= median
+
+        return noised_image
+
+    # HST
+    def HST_mock(self, image, d, PHOTFLAM, EXPTIME, ZP, f):
+        """
+        Convert mock image from Lsun to electron counts for HST.
+        """
+        d        = self._broadcast_like(d, image)
+        PHOTFLAM = self._broadcast_like(PHOTFLAM, image)
+        EXPTIME  = self._broadcast_like(EXPTIME, image)
+        ZP       = self._broadcast_like(ZP, image)
+
+        m_st        = L2m(image, d, f.upper(), self.M_sol)
+        f_lambda    = stmag_to_flam(m_st, ZP)
+        cps         = f_lambda / PHOTFLAM
+        counts      = cps * EXPTIME        
+        return counts
+
+    def HST_back(self, background, EXPTIME, background_unit='rate'):
+        EXPTIME = self._broadcast_like(EXPTIME, background)
+        if background_unit == 'rate':
+            return background * EXPTIME
+        if background_unit == 'electrons':
+            return background
+        raise ValueError("background_unit must be 'rate' or 'electrons'.")
+
+    def HST_electrons_to_STmag_arcsec2(self, counts, PHOTFLAM, EXPTIME, pxsc, ZP):
+        PHOTFLAM = self._broadcast_like(PHOTFLAM, counts)
+        EXPTIME  = self._broadcast_like(EXPTIME , counts)
+        pxsc     = self._broadcast_like(pxsc    , counts)
+        ZP       = self._broadcast_like(ZP      , counts)
+
+        cps = counts / EXPTIME
+        flam_pix = cps * PHOTFLAM
+        if self.return_unit == 'flam':
+            return flam_pix        
+        flam_arcsec2 = flam_pix / (pxsc ** 2)
+        return flam_to_stmag(flam_arcsec2, ZP)
+
+    def HST(self, image, background, d, conversions, f, band_idx=None, with_background=None, background_unit='rate',):
+        pxsc     = conversions['pxsc']
+        photflam = conversions['photflam']
+        exptime  = conversions['exptime']
+        photzpt  = conversions['photzpt']
+
+        #printer = lambda x: print(np.nanmin(x), np.nanmean(x), np.nanmax(x))
+        #print('pxsc') ; printer(pxsc)
+        #print('photflam') ; printer(photflam)
+        #print('exptime') ; printer(exptime)
+        #print('photzpt') ; printer(photzpt)
+
+        if with_background is None and image.ndim > 3:
+            mask = np.array([True]*len(image))[:,None,None]
+        elif image.ndim > 3:
+            mask = np.asarray(with_background)[:,None,None]
+
+        # Select current passband if arrays are stored as (B, nbands)
+        if band_idx is not None:
+            image       = image[...,band_idx]
+            background  = background[...,band_idx]
+
+            if np.ndim(pxsc) == 2:     pxsc = pxsc[:, band_idx]
+            if np.ndim(photflam) == 2: photflam = photflam[:, band_idx]
+            if np.ndim(exptime) == 2:  exptime = exptime[:, band_idx]
+            if np.ndim(photzpt) == 2:  photzpt = photzpt[:, band_idx]
+
+        if self.do_extinction_flag:
+            A_lambda = conversions['A_lambda']
+            if band_idx is not None and np.ndim(A_lambda) == 2:
+                A_lambda = A_lambda[:, band_idx]
+            A_lambda = self._broadcast_like(A_lambda, background)
+            background = self._apply_extinction(background, A_lambda)
+
+        mock = self.HST_mock(image, d, photflam, exptime, photzpt, f)
+        back = self.HST_back(background, exptime, background_unit=background_unit)
+
+        mock_n = self.do_noise(mock, back)
+
+        merged_counts   = np.where(mask, mock_n + back, back)
+        #print('merged:', np.nanmin(merged_counts), np.nanmean(merged_counts), np.nanmax(merged_counts))
+
+        if self.return_unit == 'counts':
+            return merged_counts
+
+        return self.HST_electrons_to_STmag_arcsec2(
+            merged_counts, photflam, exptime, pxsc, photzpt
+        )
+
+    # JWST
+    def JWST_mock(self, image, d, pxsc, PHOTMJSR, WHT, f): #TODO: Just pass conversions along into here as well!!
+        d        = self._broadcast_like(d, image)
+        pxsc     = self._broadcast_like(pxsc, image)
+        PHOTMJSR = self._broadcast_like(PHOTMJSR, image)
+
+        m = L2m(image, d, f.upper(), self.M_sol)
+        Jy = m_to_Jy(m)
+        MJy_sr = Jy * 1.e-6 / sr_to_arcsec2(pxsc**2, inv=True)
+        counts = MJy_sr / PHOTMJSR * WHT
+        return counts
+
+    def JWST_back(self, background, PHOTMJSR, WHT):
+        PHOTMJSR = self._broadcast_like(PHOTMJSR, background)
+        return background / PHOTMJSR * WHT
+
+    def JWST_electrons_to_ABmag_arcsec2(self, img, wht, photmjsr):
+        photmjsr = self._broadcast_like(photmjsr, img)
+        merged_SB = img * 1e6 / wht * photmjsr  # Jy / sr
+        if self.return_unit == 'Jy/sr':
+            return merged_SB
+        merged_Jy_arcsec2 = merged_SB * sr_to_arcsec2(1., inv=True)
+        return m_to_Jy(merged_Jy_arcsec2, inv=True)
+
+    def JWST(self, image, background, d, conversions, f, band_idx=None, with_background=None):
+        pxsc     = conversions['pxsc']
+        photmjsr = conversions['photmjsr']
+        wht      = conversions['wht']        
+
+        if with_background is None and image.ndim > 3:
+            mask = np.array([True]*len(image))[:,None,None]
+        elif image.ndim > 3:
+            mask = np.asarray(with_background)[:,None,None]
+
+        # Select current passband:
+        # pxsc/photmjsr: (B, nbands) -> (B,)
+        # wht:          (B,H,W,nbands) -> (B,H,W)
+        if band_idx is not None:
+            image       = image[..., band_idx]
+            background  = background[..., band_idx]
+
+            if np.ndim(pxsc) == 2:      pxsc = pxsc[:, band_idx]
+            if np.ndim(photmjsr) == 2:  photmjsr = photmjsr[:, band_idx]
+            if np.ndim(wht) == 4:       wht = wht[..., band_idx]
+
+        if self.do_extinction_flag:
+            A_lambda = conversions['A_lambda']
+            if band_idx is not None and np.ndim(A_lambda) == 2:
+                A_lambda = A_lambda[:, band_idx]
+            A_lambda = self._broadcast_like(A_lambda, background)
+            background = self._apply_extinction(background, A_lambda)
+
+        mock = self.JWST_mock(image, d, pxsc, photmjsr, wht, f)
+        back = self.JWST_back(background, photmjsr, wht)
+
+        mock_n = self.do_noise(mock, back)
+
+        merged_counts = np.where(mask, mock_n + back, back)
+
+        if self.return_unit == 'counts':
+            return merged_counts
+        return self.JWST_electrons_to_ABmag_arcsec2(merged_counts, wht, photmjsr)
+
+    # Euclid
+    def Euclid_mock(self, image, d, ZP, gain, f):
+        d    = self._broadcast_like(d, image)
+        ZP   = self._broadcast_like(ZP, image)
+        gain = self._broadcast_like(gain, image)
+
+        m = L2m(image, d, f, self.M_sol)
+        ADU = 10 ** (0.4 * (ZP - m))
+        return ADU * gain
+
+    def Euclid_back(self, background, gain):
+        gain = self._broadcast_like(gain, background)
+        return background * gain
+
+    def Euclid(self, image, background, d, pxsc, ZP, gain, f, A_lambda=None):
+        if A_lambda is not None:
+            A_lambda = self._broadcast_like(A_lambda, background)
+            background = self._apply_extinction(background, A_lambda)
+
+        pxsc = self._broadcast_like(pxsc, image)
+        ZP   = self._broadcast_like(ZP, image)
+        gain = self._broadcast_like(gain, image)
+
+        mock = self.Euclid_mock(image, d, ZP, gain, f)
+        back = self.Euclid_back(background, gain)
+
+        mock_n = self.do_noise(mock)
+        merged_n = mock_n + back  # electron counts
+        merged_adu = merged_n / gain
+        return ZP - 2.5 * np.log10(merged_adu / pxsc**2)
