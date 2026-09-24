@@ -145,6 +145,31 @@ def get_triaxiality(x, y, z, x_c=0., y_c=0., z_c=0., m=1.0, R_min = 0, R_max=np.
     return (b_a, c_a), T, eigvecs
 
 
+def get_psfs(path, filters, dtype = '.dat', oversamp = None, **kwargs):
+            
+    psfs = {}
+    meta = {} if dtype == '.fits' else None    
+    for f in filters:
+        file = os.path.join(path, f'PSF_{f}{dtype}')
+        if dtype == '.dat':
+            psf_data = np.loadtxt(file)
+            Npsf = int(np.sqrt(psf_data.shape[0]))    
+            psfs[f] = psf_data[:,-1].reshape((Npsf, Npsf))
+        elif dtype == '.npy':                
+            psfs[f] = np.load(file)
+        elif dtype == '.fits':
+            with _fits.open(file) as hdul:
+                psfs[f] = hdul[kwargs.get('fits_id',0)].data
+                meta[f] = read_psf_meta(hdul, oversamp)
+                if np.isnan(psfs[f]).any():
+                    print(f'NaNs detected in PSF: {np.isnan(psfs[f]).sum()} out of {len(psfs[f].ravel())} pixels')
+                elif (psfs[f] < 0).any():
+                    print(f'<0 detected in PSF: {(psfs[f] < 0).sum()} out of {len(psfs[f].ravel())} pixels')
+        else:
+            raise ValueError('file format currently not supported')
+    return psfs, meta
+
+
 def read_psf_meta(source, oversamp=None):
     """
     Extract pixel-scale and oversampling metadata from a PSF FITS HDU or header.
@@ -238,6 +263,36 @@ def shared_colorbar(fig, mappable, ax_list, width=0.03, pad=0.01, label=None):
         cbar.set_label(label)
     return cbar
 
+def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets, skiprow):
+    """
+    path: path to files
+    n_stars: number of stars per row
+    shared_pos_slice: slice for positions
+    shared_vel_slice: slice for velocities
+    per_star_cols: dict of per-star field offsets (relative to star block)
+    block_offsets: list of absolute offsets for each star's block
+    """
+
+    data = np.loadtxt(path, skiprows=skiprow)
+
+    all_star_blocks = []
+    for i in range(n_stars):
+        # compute absolute columns for this star
+        cols = [
+            block_offsets[i] + per_star_cols["name"],
+            block_offsets[i] + per_star_cols["mass"],
+            *range(shared_pos_slice.start, shared_pos_slice.stop),
+            *range(shared_vel_slice.start, shared_vel_slice.stop),
+            block_offsets[i] + per_star_cols["radius"],
+            block_offsets[i] + per_star_cols["stellar_type"],
+        ]
+        if data.ndim > 1:
+            all_star_blocks.append(data[:, cols])
+        else:
+            all_star_blocks.append(data[cols])
+
+    # concatenate vertically: one row per star
+    return np.vstack(all_star_blocks)
 
 def animate_pngs(image_paths,
                  interval=200,
