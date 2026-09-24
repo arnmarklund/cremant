@@ -544,18 +544,16 @@ class Mock:
 
 
 class MockBackgroundConverter:
-
     """Combine mock images and backgrounds"""
 
     #TODO: If background is bigger, not really an issue. Just add mock image at centre
     # so implement this at some point! 
 
-
     def __init__(self, M_sol: dict, do_extinction=False, return_unit = 'mag'):
         self.M_sol = M_sol  # Solar magnitude
         # avoid name clash with method
         self.do_extinction_flag = do_extinction
-        self.return_unit      = return_unit
+        self.return_unit        = return_unit
 
     @staticmethod
     def _broadcast_like(param, ref):
@@ -731,8 +729,8 @@ class MockBackgroundConverter:
             mask = np.asarray(with_background)[:,None,None]
 
         # Select current passband:
-        # pxsc/photmjsr: (B, nbands) -> (B,)
-        # wht:          (B,H,W,nbands) -> (B,H,W)
+        # pxsc/photmjsr:    (B, nbands)     -> (B,)
+        # wht:              (B,H,W,nbands)  -> (B,H,W)
         if band_idx is not None:
             image       = image[..., band_idx]
             background  = background[..., band_idx]
@@ -758,34 +756,3 @@ class MockBackgroundConverter:
         if self.return_unit == 'counts':
             return merged_counts
         return self.JWST_electrons_to_ABmag_arcsec2(merged_counts, wht, photmjsr)
-
-    # Euclid
-    def Euclid_mock(self, image, d, ZP, gain, f):
-        d    = self._broadcast_like(d, image)
-        ZP   = self._broadcast_like(ZP, image)
-        gain = self._broadcast_like(gain, image)
-
-        m = L2m(image, d, f, self.M_sol)
-        ADU = 10 ** (0.4 * (ZP - m))
-        return ADU * gain
-
-    def Euclid_back(self, background, gain):
-        gain = self._broadcast_like(gain, background)
-        return background * gain
-
-    def Euclid(self, image, background, d, pxsc, ZP, gain, f, A_lambda=None):
-        if A_lambda is not None:
-            A_lambda = self._broadcast_like(A_lambda, background)
-            background = self._apply_extinction(background, A_lambda)
-
-        pxsc = self._broadcast_like(pxsc, image)
-        ZP   = self._broadcast_like(ZP, image)
-        gain = self._broadcast_like(gain, image)
-
-        mock = self.Euclid_mock(image, d, ZP, gain, f)
-        back = self.Euclid_back(background, gain)
-
-        mock_n = self.do_noise(mock)
-        merged_n = mock_n + back  # electron counts
-        merged_adu = merged_n / gain
-        return ZP - 2.5 * np.log10(merged_adu / pxsc**2)
