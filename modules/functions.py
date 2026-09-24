@@ -1,8 +1,11 @@
 import os
-import numpy as np
-
-from astropy.io import fits as _fits
+import h5py
 from pathlib import Path
+
+import numpy as np
+from astropy.io import fits as _fits
+
+from scipy.ndimage import zoom as nd_zoom
 
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
@@ -145,6 +148,10 @@ def get_triaxiality(x, y, z, x_c=0., y_c=0., z_c=0., m=1.0, R_min = 0, R_max=np.
     return (b_a, c_a), T, eigvecs
 
 
+#================================
+# Data loading based functions
+#================================
+
 def get_psfs(path, filters, dtype = '.dat', oversamp = None, **kwargs):
             
     psfs = {}
@@ -236,33 +243,6 @@ def read_psf_meta(source, oversamp=None):
         'instrume':     hdr.get('INSTRUME', '').strip(),
     }
 
-def shared_colorbar(fig, mappable, ax_list, width=0.03, pad=0.01, label=None):
-    """
-    Create a custom vertical colorbar centered between multiple axes.
-    
-    Parameters:
-        fig      : matplotlib Figure
-        mappable : the result of imshow/pcolormesh/etc.
-        ax_list  : list of axes the colorbar spans (e.g. [ax_top, ax_bottom])
-        width    : width of colorbar in figure fraction (default 0.02)
-        pad      : horizontal offset to the right of the rightmost axis
-        label    : label for the colorbar
-    """
-    # Get positions of all axes
-    bboxes = [ax.get_position() for ax in ax_list]
-    x1 = max(b.x1 for b in bboxes)  # rightmost edge
-    y0 = min(b.y0 for b in bboxes)  # bottom of lowest axis
-    y1 = max(b.y1 for b in bboxes)  # top of highest axis
-
-    # Create new axes for colorbar, placed to the right with some padding
-    cax = fig.add_axes([x1 + pad, y0, width, y1 - y0])  # [left, bottom, width, height]
-
-    # Add colorbar
-    cbar = fig.colorbar(mappable, cax=cax)
-    if label:
-        cbar.set_label(label)
-    return cbar
-
 def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_cols, block_offsets, skiprow):
     """
     path: path to files
@@ -293,6 +273,285 @@ def load_star_data(path, n_stars, shared_pos_slice, shared_vel_slice, per_star_c
 
     # concatenate vertically: one row per star
     return np.vstack(all_star_blocks)
+
+def load_mock(images, subresolution, passbands, group):
+    """
+    Returns
+    -------
+    maps : (N, H, W, n_passbands + 1)  — last channel is mass
+    info : (N, 5)  — age, metallicity, dis, ellipticity, pos_angle
+    cond : {key: (N, n_passbands)}  — per-band conditioning, selected to match passbands
+    """
+
+    if not isinstance(images, (tuple, list, np.ndarray)):
+        images = [images]
+    if not isinstance(passbands, (tuple, list, np.ndarray)):
+        passbands = [passbands]
+
+    # Determine actual image resolution from first file (may differ from subresolution)
+    with h5py.File(images[0], 'r') as d_pre:
+        actual_res = [d_pre[group][pb.upper()][:].shape[0] for pb in passbands]
+        
+    if len(set(actual_res)) <= 1: #are all passbands the same?
+        actual_res  = actual_res[0]
+        match_res   = False
+    else: #shape variation within figures!
+        actual_res = min(actual_res)
+        match_res  = True
+
+    if subresolution is None or actual_res < subresolution: #well we can't create more pixels!
+        subresolution = actual_res
+
+    N           = len(images) if isinstance(images, (tuple, list, np.ndarray)) else 1
+    N_passbands = len(passbands)
+
+    maps = np.zeros((N, actual_res, actual_res, N_passbands + 1), dtype=np.float32)
+    info = np.zeros((N, 5), dtype=np.float32)    
+
+    for j,fpath in enumerate(images):
+        with h5py.File(fpath, 'r') as d:
+
+            grp = d[group]
+            info[j, 0] = d.attrs['age']
+            info[j, 1] = d.attrs['metallicity']            
+            info[j, 2] = grp.attrs['dis']
+            info[j, 3] = grp.attrs['ellipticity']
+            info[j, 4] = grp.attrs['pos_angle']            
+            
+            for i, pb in enumerate(passbands):
+                pb = pb.upper()
+                img = grp[pb][:]                
+
+                if match_res:
+                    img = match_resolutions(img, actual_res)
+
+                maps[j, ..., i] = img
+
+            mass = grp['mass'][:]
+            
+            if mass.shape[1] != actual_res:
+                mass = match_resolutions(mass, actual_res)
+            
+            maps[j, ..., N_passbands] = mass
+
+    if actual_res != subresolution:
+        maps = match_subres(maps, subresolution, axis=1)
+
+    final_res = maps.shape[1]
+       
+    return maps, info, final_res
+
+
+def load_back_JWST(backgrounds, subresolution, passbands):
+
+    N  = len(backgrounds) if isinstance(backgrounds, (tuple, list, np.ndarray)) else 1
+    nb = len(passbands)
+
+    back       = np.zeros((N, subresolution, subresolution, nb), dtype=np.float32)
+
+    conversions = {
+        "wht"       : np.zeros_like(back),
+        "pxsc"      : np.zeros((N, nb), dtype=np.float32),
+        "photmjsr"  : np.zeros((N, nb), dtype=np.float32),
+        "A_lambda"  : np.zeros((N, nb), dtype=np.float32),
+    }
+
+    if N == 1:
+        backgrounds = [backgrounds]
+
+    for j, fpath in enumerate(backgrounds):
+        with h5py.File(fpath, 'r') as b:
+            for i, pb in enumerate(passbands):
+                pb = pb.lower()
+                background  = b[pb]['sci']
+                wht         = b[pb]['wht']
+
+                if background.shape[1] != subresolution:
+                    background  = match_subres(background, subresolution)
+                    wht         = match_subres(wht, subresolution)
+
+                if np.isnan(background).all():
+                    print(f'WARNING: all-nan background encountered ({fpath}, {pb})')
+
+                back[j, ..., i]  = background
+
+                conversions['wht'][j ,..., i]   = wht
+                conversions['pxsc'][j, i]       = b[pb].attrs[f'pixar_a2']**0.5
+                conversions['photmjsr'][j, i]   = b[pb].attrs[f'photmjsr']
+                conversions['A_lambda'][j, i]   = b[pb].attrs[f'A_lambda']                
+
+    return back, conversions
+
+def load_back_HST(backgrounds, subresolution, passbands):
+
+    N  = len(backgrounds) if isinstance(backgrounds, (tuple, list, np.ndarray)) else 1
+    nb = len(passbands)
+
+    back       = np.zeros((N, subresolution, subresolution, nb), dtype=np.float32)
+
+    conversions = {        
+        "pxsc"      : np.zeros((N, nb), dtype=np.float32),
+        "photflam"  : np.zeros((N, nb), dtype=np.float32),
+        "exptime"   : np.zeros((N, nb), dtype=np.float32),
+        "photzpt"   : np.zeros((N, nb), dtype=np.float32),
+        "A_lambda"  : np.zeros((N, nb), dtype=np.float32),
+    }
+
+    if N == 1:
+        backgrounds = [backgrounds]
+
+    for j, fpath in enumerate(backgrounds):
+        with h5py.File(fpath, 'r') as b:
+            for i, pb in enumerate(passbands):
+                pb = pb.lower()
+                background  = b[pb]['sci']                
+
+                if background.shape[1] != subresolution:
+                    background  = match_subres(background, subresolution)
+
+                if np.isnan(background).all():
+                    print(f'WARNING: all-nan background encountered ({fpath}, {pb})')
+
+                back[j, ..., i]  = background
+
+                conversions['pxsc'][j, i]       = b[pb].attrs[f'pixar_a2']**0.5
+                conversions['photflam'][j, i]   = b[pb].attrs[f'photflam']
+                conversions['exptime'][j, i]    = b[pb].attrs[f'exptime']
+                conversions['photzpt'][j, i]    = b[pb].attrs[f'photzpt']                
+                conversions['A_lambda'][j, i]   = b[pb].attrs[f'A_lambda']                
+
+    return back, conversions
+
+
+def load_back(backgrounds, subresolution, passbands, survey):
+    """Load sky background patches for a batch.
+    All images in the batch share the same passbands.
+    """
+    if survey.upper() == 'HST':
+        return load_back_HST(backgrounds, subresolution, passbands)
+    elif survey.upper() == 'JWST':
+        return load_back_JWST(backgrounds, subresolution, passbands)
+
+
+#================================
+# Image based operation functions
+#================================
+
+def match_subres(img, subresolution, axis = 0):
+    half_sub_res = subresolution // 2
+    center_of_im = img.shape[axis] // 2 #assume square image
+    
+    if axis:
+        new_img = img[:,
+            center_of_im-half_sub_res:center_of_im+half_sub_res,
+            center_of_im-half_sub_res:center_of_im+half_sub_res]
+    else:
+        new_img = img[
+            center_of_im-half_sub_res:center_of_im+half_sub_res,
+            center_of_im-half_sub_res:center_of_im+half_sub_res]
+
+    return new_img
+
+def match_resolutions(filter_images, target_shape=None):
+    """
+    Downsample image(s) to target spatial shape.
+
+    Accepted inputs:
+      - (H, W)
+      - (B, H, W)
+      - (H, W, C)
+      - (B, H, W, C)
+    Returns same layout as input.
+    """
+    arr = np.asarray(filter_images)
+    if arr.ndim not in (2, 3, 4):
+        raise ValueError(f"Expected 2D/3D/4D input, got shape={arr.shape}")
+
+    # Normalize to BHWC + remember original layout
+    if arr.ndim == 2:
+        mode = "HW"
+        work = arr[None, ..., None]  # (1,H,W,1)
+
+    elif arr.ndim == 3:
+        # Heuristic:
+        # - (H,W,C): first two dims equal, last dim small
+        # - (B,H,W): otherwise
+        if arr.shape[0] == arr.shape[1] and arr.shape[2] < arr.shape[1]:
+            mode = "HWC"
+            work = arr[None, ...]     # (1,H,W,C)
+        else:
+            mode = "BHW"
+            work = arr[..., None]     # (B,H,W,1)
+
+    else:  # arr.ndim == 4
+        mode = "BHWC"
+        work = arr
+
+    B, H, W, C = work.shape
+
+    if target_shape is None:
+        target_shape = min(H, W)
+
+    if H < target_shape or W < target_shape:
+        raise ValueError(
+            f"Input spatial shape {(H, W)} < target {target_shape}; "
+            "upsampling is not supported here."
+        )
+
+    # Fast path
+    if H == target_shape and W == target_shape:
+        out = work.astype(np.float32, copy=False)
+    else:
+        fy = target_shape / H
+        fx = target_shape / W
+        out = np.empty((B, target_shape, target_shape, C), dtype=np.float32)
+
+        for b in range(B):
+            for c in range(C):
+                out[b, ..., c] = nd_zoom(
+                    work[b, ..., c],
+                    (fy, fx),             # spatial only
+                    order=4,
+                    prefilter=False
+                )
+
+    # Restore original layout
+    if mode == "HW":
+        return out[0, ..., 0]
+    if mode == "BHW":
+        return out[..., 0]
+    if mode == "HWC":
+        return out[0]
+    return out  # BHWC
+
+
+def shared_colorbar(fig, mappable, ax_list, width=0.03, pad=0.01, label=None):
+    """
+    Create a custom vertical colorbar centered between multiple axes.
+    
+    Parameters:
+        fig      : matplotlib Figure
+        mappable : the result of imshow/pcolormesh/etc.
+        ax_list  : list of axes the colorbar spans (e.g. [ax_top, ax_bottom])
+        width    : width of colorbar in figure fraction (default 0.02)
+        pad      : horizontal offset to the right of the rightmost axis
+        label    : label for the colorbar
+    """
+    # Get positions of all axes
+    bboxes = [ax.get_position() for ax in ax_list]
+    x1 = max(b.x1 for b in bboxes)  # rightmost edge
+    y0 = min(b.y0 for b in bboxes)  # bottom of lowest axis
+    y1 = max(b.y1 for b in bboxes)  # top of highest axis
+
+    # Create new axes for colorbar, placed to the right with some padding
+    cax = fig.add_axes([x1 + pad, y0, width, y1 - y0])  # [left, bottom, width, height]
+
+    # Add colorbar
+    cbar = fig.colorbar(mappable, cax=cax)
+    if label:
+        cbar.set_label(label)
+    return cbar
+
 
 def animate_pngs(image_paths,
                  interval=200,
