@@ -46,3 +46,22 @@ SOL_fdens = {
 
 acceptible_image_shapes = np.array([16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536])
 network_shapes = np.array([16, 32, 64, 128, 256, 512, 1024])
+
+
+# < Mag 31
+
+scaler1 = { #GC + Background
+    'bg': np.array([1.6074542e-14, 3.8608023e-14, 3.0609623e-14], dtype=np.float32),
+    'hi': np.array([8.9210521e-11, 4.3150769e-10, 3.8584846e-10], dtype=np.float32),
+    'w' : np.array([1.1 , 0.5 , 1.15]),
+    'g' : np.float64(1.0120856508503515),
+    'stretch': 2,
+    'gamma': 0.5}
+
+scaler2 = { #GC
+    'bg': np.array([3.9810717e-13, 3.9810717e-13, 3.9810717e-13], dtype=np.float32),
+    'hi': np.array([1.9904117e-11, 5.3613846e-11, 4.4374067e-11], dtype=np.float32),
+    'w': np.array([1.1 , 0.5 , 1.15]),
+    'g': np.float64(0.8869925459037572),
+    'stretch': 2,
+    'gamma': 0.5}
