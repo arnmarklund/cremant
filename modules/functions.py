@@ -1,5 +1,6 @@
 import os
 import h5py
+import subprocess           #to run fortran program
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,31 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
 from PIL import Image
 
+#================================
+# Subprocess
+#================================
+
+def run_fortran(exe_path, inputs):
+
+    try:
+        input_str = list(map(str, inputs))    
+        process = subprocess.run([exe_path] + input_str, text=True, capture_output=True, check=True)
+        
+        print("Fortran code output:")
+        print(process.stdout)
+
+        # Save the output to a file (e.g., output.txt)
+        with open('output.txt', 'w') as f:
+            f.write(process.stdout)
+    except subprocess.CalledProcessError as e:
+        print("Captured stdout:")
+        print(e.stdout)
+        print("Captured stderr:")
+        print(e.stderr)
+
+#================================
+# Derive properties from snapshot
+#================================
 
 def get_ellipticity(x, y, x_c = 0., y_c = 0., m = 1.0, R_min = 0, R_max = np.inf, mask = None):
     
@@ -552,6 +578,34 @@ def shared_colorbar(fig, mappable, ax_list, width=0.03, pad=0.01, label=None):
         cbar.set_label(label)
     return cbar
 
+# RGB images
+def fit_rgb_scaler(images, q_bg=30, q_hi=99.8, stretch=8.0, gamma=1.2, weights=(1.0, 0.9, 1.05)):
+    stack = np.concatenate([np.asarray(im).reshape(-1, 3) for im in images], axis=0)
+
+    bg = np.percentile(stack, q_bg, axis=0)
+    x = np.clip(stack - bg[None, :], 0, None)
+
+    hi = np.percentile(x, q_hi, axis=0) + 1e-12
+    w = np.asarray(weights, dtype=float)
+
+    x = (x / hi[None, :]) * w[None, :]
+    g = np.percentile(x, q_hi) + 1e-12
+
+    return {"bg": bg, "hi": hi, "w": w, "g": g, "stretch": stretch, "gamma": gamma}
+
+
+def apply_rgb_scaler(image, s):
+    x = np.asarray(image, dtype=float).copy()
+
+    x = np.clip(x - s["bg"][None, None, :], 0, None)
+    x = (x / s["hi"][None, None, :]) * s["w"][None, None, :]
+    x = x / s["g"]
+
+    x = np.clip(x, 0, 1)
+    x = np.arcsinh(s["stretch"] * x) / np.arcsinh(s["stretch"])
+    x = x ** s["gamma"]
+
+    return x[..., ::-1]  # RGB: [R=F814W, G=F475W, B=F336W]
 
 def animate_pngs(image_paths,
                  interval=200,

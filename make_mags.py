@@ -2,28 +2,10 @@ import os
 import concurrent.futures
 import glob
 import re
-import subprocess           #to run fortran program
 
 from modules.input import *
+from modules.functions import *
 
-
-def run_fortran(exe_path, inputs):
-
-    try:
-        input_str = list(map(str, inputs))    
-        process = subprocess.run([exe_path] + input_str, text=True, capture_output=True, check=True)
-        
-        print("Fortran code output:")
-        print(process.stdout)
-
-        # Save the output to a file (e.g., output.txt)
-        with open('output.txt', 'w') as f:
-            f.write(process.stdout)
-    except subprocess.CalledProcessError as e:
-        print("Captured stdout:")
-        print(e.stdout)
-        print("Captured stderr:")
-        print(e.stderr)
 
 def compute_mags(i, files):
 
@@ -153,6 +135,8 @@ loop_range = range(number_snapshots)
 
 print(f'Computing magnitudes for {number_snapshots} snapshots')
 print(f'Using simulation: {SIMULATION} of type {SIMTYPE}')
+
+os.makedirs(f"{OUTP}/Mags", exist_ok=True)
 
 if __name__ == '__main__':
     if RUN_PARALLEL:
