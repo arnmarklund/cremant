@@ -660,12 +660,6 @@ class MockBackgroundConverter:
         exptime  = conversions['exptime']
         photzpt  = conversions['photzpt']
 
-        #printer = lambda x: print(np.nanmin(x), np.nanmean(x), np.nanmax(x))
-        #print('pxsc') ; printer(pxsc)
-        #print('photflam') ; printer(photflam)
-        #print('exptime') ; printer(exptime)
-        #print('photzpt') ; printer(photzpt)
-
         if with_background is None and image.ndim > 3:
             mask = np.array([True]*len(image))[:,None,None]
         elif image.ndim > 3:
@@ -693,8 +687,7 @@ class MockBackgroundConverter:
 
         mock_n = self.do_noise(mock, back)
 
-        merged_counts   = np.where(mask, mock_n + back, back)
-        #print('merged:', np.nanmin(merged_counts), np.nanmean(merged_counts), np.nanmax(merged_counts))
+        merged_counts   = np.where(mask, mock_n + back, back)        
 
         if self.return_unit == 'counts':
             return merged_counts
